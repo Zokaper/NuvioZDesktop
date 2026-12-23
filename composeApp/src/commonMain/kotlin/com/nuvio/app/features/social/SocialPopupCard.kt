@@ -43,6 +43,8 @@ internal fun SocialPopupCard(
     compact: Boolean = false,
     /** Buttons at the card's end; the text then takes the room between the face and them. */
     trailing: (@Composable RowScope.() -> Unit)? = null,
+    /** See [SocialArtwork]: the desktop waits for this, briefly, so a card does not change as it slides in. */
+    onArtSettled: (() -> Unit)? = null,
 ) {
     val shape = if (compact) SocialBannerShape else SocialPopupShape
     CompositionLocalProvider(LocalContentColor provides Color.White) {
@@ -53,7 +55,7 @@ internal fun SocialPopupCard(
                 .border(1.dp, Color.White.copy(alpha = 0.08f), shape),
         ) {
             // A friend request has no title: the art seeds on the person, so it is still a picture.
-            SocialArtwork(popup.art.artwork(), seed = popup.title.ifBlank { popup.person.profileId }, modifier = Modifier.matchParentSize())
+            SocialArtwork(popup.art.artwork(), seed = popup.title.ifBlank { popup.person.profileId }, modifier = Modifier.matchParentSize(), onSettled = onArtSettled)
             Box(
                 Modifier.matchParentSize().background(
                     Brush.horizontalGradient(

@@ -1,56 +1,15 @@
 package com.nuvio.app.features.tray
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.awt.ComposeWindow
-import androidx.compose.ui.window.Window
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.ApplicationScope
 import co.touchlab.kermit.Logger
-import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.social.SocialFeaturePreferencesRepository
 import com.nuvio.app.features.social.SocialNavigation
 import com.nuvio.app.features.social.SocialPopup
-import com.nuvio.app.features.social.SocialPopupCard
 import com.nuvio.app.features.social.SocialPopupKind
 import com.nuvio.app.features.social.SocialPopupLedger
-import com.nuvio.app.features.social.SocialPopupWidth
-import com.nuvio.app.features.social.SocialStorage
 import com.nuvio.app.features.social.SocialRepository
+import com.nuvio.app.features.social.SocialStorage
 import com.nuvio.app.features.social.SocialUiState
-import java.awt.GraphicsEnvironment
+import com.nuvio.app.features.social.parseSocialTimestampMs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -68,7 +27,8 @@ import kotlinx.coroutines.launch
  *
  * What [socialPopupCandidates][com.nuvio.app.features.social.socialPopupCandidates] offers, once each
  * ([SocialPopupLedger], shared with the phone's banners), filtered by the tray settings. Something older
- * than [FreshnessMs] is not popped at all; it is history, and the Inbox holds it.
+ * than [FreshnessMs] is not popped at all; it is history, and the Inbox holds it. "Is watching" ages far
+ * faster than a request does: see [isStaleWatching].
  *
  * ## Where it pops
  *
@@ -78,6 +38,9 @@ import kotlinx.coroutines.launch
  * front; the maintainer found the switch odd, and during playback the mpv surface and WebView2 controls
  * covered it.) Over another fullscreen game or app only when the user allowed it; Nuvio's own fullscreen
  * player never holds one back.
+ *
+ * [DesktopSocialPopupWindow] draws them. Each is on screen about five seconds in all and leaves by itself
+ * (maintainer, 2026-12-23: "like Steam ... doesn't overstay its welcome").
  *
  * A click opens Nuvio on the relevant place ([SocialNavigation]) and dismisses the card - except while
  * a video is on screen, where it only dismisses, because opening Social would end what is playing.
@@ -100,6 +63,12 @@ internal object DesktopSocialPopups {
     private val queue = SocialPopupQueue(maxVisible = MaxVisible, visibleMs = VisibleMs)
     private var expiryJob: Job? = null
     private var started = false
+
+    private val _pausedUntilMs = MutableStateFlow<Long?>(null)
+
+    /** Paused from the tray menu until then; null when not. Not kept: a restart un-pauses. */
+    val pausedUntilMs: StateFlow<Long?> = _pausedUntilMs.asStateFlow()
+    private var pauseJob: Job? = null
 
     fun start() {
         if (started) return
@@ -130,8 +99,36 @@ internal object DesktopSocialPopups {
 
     fun dismiss(key: String) = mutate { queue.dismiss(key, it) }
 
+    /** The card has painted and starts to slide in now; its time runs from here. */
+    fun onShown(key: String) = mutate { now ->
+        queue.shown(key, now)?.let { waited -> log.i { "on screen ${waited}ms after it was offered" } }
+    }
+
+    /** Nothing pops for [durationMs], and what is up goes. What arrives meanwhile is only in the Inbox. */
+    @Synchronized
+    fun pause(durationMs: Long = PauseMs) {
+        val until = System.currentTimeMillis() + durationMs
+        _pausedUntilMs.value = until
+        pauseJob?.cancel()
+        pauseJob = scope.launch {
+            // Wall clock, in steps: a machine that slept through the hour is not still paused.
+            while (System.currentTimeMillis() < until) delay((until - System.currentTimeMillis()).coerceIn(1L, 30_000L))
+            _pausedUntilMs.value = null
+        }
+        mutate { queue.clear() }
+    }
+
+    @Synchronized
+    fun resume() {
+        pauseJob?.cancel()
+        _pausedUntilMs.value = null
+    }
+
     /** The pointer is over the stack: nothing goes until it leaves. */
     fun setHovered(hovered: Boolean) = mutate { now -> if (hovered) queue.hold(now) else queue.release(now) }
+
+    /** Straight to the queue, past the ledger and the settings: for `DesktopPopupMotionHarness`. */
+    internal fun offerForTest(popups: List<SocialPopup>) = mutate { now -> popups.forEach { queue.offer(it, now) } }
 
     /** Every change goes through here: publish what is on screen, then wait for the next card's time. */
     @Synchronized
@@ -149,10 +146,16 @@ internal object DesktopSocialPopups {
     @Synchronized
     private fun onState(state: SocialUiState) {
         if (!SocialFeaturePreferencesRepository.isEnabledNow) return
-        val fresh = ledger.take(state, System.currentTimeMillis())
+        val nowMs = System.currentTimeMillis()
+        // Taken even while paused, so nothing that arrives meanwhile pops late when the pause ends.
+        val fresh = ledger.take(state, nowMs)
         if (fresh.isEmpty()) return
         val prefs = DesktopTrayPreferences.current
-        val allowed = fresh.filter { prefs.allows(it.kind) }
+        if (_pausedUntilMs.value?.let { nowMs < it } == true) {
+            log.i { "paused: ${fresh.size} left to the Inbox" }
+            return
+        }
+        val allowed = fresh.filter { prefs.allows(it.kind) && !isStaleWatching(it, state, nowMs) }
         if (allowed.isEmpty()) return
         // Nuvio in front means any fullscreen is Nuvio's own player, which never holds a pop-up back.
         // Activation as well as focus: with keyboard focus inside the player's native child windows, AWT
@@ -176,108 +179,24 @@ internal object DesktopSocialPopups {
     }
 
     private const val FreshnessMs = 6L * 60L * 60L * 1000L
-    private const val VisibleMs = 7_000L
-    private const val MaxVisible = 3
+    /** From the start of the slide in to the start of the slide out: with the way out, five seconds. */
+    private const val VisibleMs = 5_000L - PopupExitMs
+    private const val PauseMs = 60L * 60L * 1000L
+    internal const val MaxVisible = 3
 }
 
 /**
- * The pop-up window over the desktop: undecorated, transparent, always on top, never focusable, no taskbar
- * entry, pinned to the bottom-right of the primary screen's work area.
- *
- * Cards slide in from the screen edge and back out (2026-10-18; they used to just appear). A card stays
- * composed until its exit has finished, so the window is sized from the stack's measured height rather
- * than a count of cards: it follows the stack as cards expand and collapse, and it is not created at all
- * while nothing is on screen or leaving. A window the size of three slots would be simpler, but its
- * transparent part would swallow clicks meant for whatever is under it.
+ * "X is watching" is only worth a card while it is true. After a sign-in or a reconnect the Inbox can hand
+ * over one from hours ago; past [WatchingStaleMs] it pops only if that friend is still on that title.
  */
-@Composable
-internal fun ApplicationScope.DesktopSocialPopupWindow() {
-    val popups by DesktopSocialPopups.visible.collectAsState()
-    // On screen, plus the ones still sliding out. Oldest first, like the queue.
-    val rendered = remember { mutableStateListOf<SocialPopup>() }
-    LaunchedEffect(popups) {
-        popups.forEach { popup -> if (rendered.none { it.key == popup.key }) rendered += popup }
-    }
-    if (rendered.isEmpty()) return
-    val workArea = remember { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }
-    val margin = 14
-    var stackHeight by remember { mutableStateOf(0) }
-    val width = SocialPopupWidth.value.toInt() + margin * 2
-    val height = stackHeight.coerceAtLeast(1) + margin * 2
-    val x = workArea.x + workArea.width - width
-    val y = workArea.y + workArea.height - height
-    Window(
-        create = {
-            ComposeWindow().apply {
-                // No taskbar button, no title bar, and never steals focus from whatever the user is doing.
-                type = java.awt.Window.Type.UTILITY
-                isUndecorated = true
-                isTransparent = true
-                isAlwaysOnTop = true
-                focusableWindowState = false
-                isAutoRequestFocus = false
-                isResizable = false
-                title = "Nuvio Z"
-            }
-        },
-        dispose = ComposeWindow::dispose,
-        update = { window ->
-            window.setBounds(x, y, width, height)
-        },
-    ) {
-        NuvioTheme {
-            val density = LocalDensity.current
-            Box(Modifier.fillMaxSize().padding(margin.dp), contentAlignment = Alignment.BottomEnd) {
-                SocialPopupStack(
-                    rendered = rendered,
-                    showing = popups,
-                    onGone = { key -> rendered.removeAll { it.key == key } },
-                    // Measured unbounded, so a card expanding past the window's current height is
-                    // still counted, and the window grows to it on the next frame.
-                    modifier = Modifier
-                        .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
-                        .onSizeChanged { stackHeight = with(density) { it.height.toDp().value.toInt() } },
-                )
-            }
-        }
+internal fun isStaleWatching(popup: SocialPopup, state: SocialUiState, nowMs: Long): Boolean {
+    if (popup.kind != SocialPopupKind.FriendWatching) return false
+    val event = state.inbox.firstOrNull { "inbox:${it.id}" == popup.key } ?: return false
+    val startedAt = parseSocialTimestampMs(event.createdAt) ?: return false
+    if (nowMs - startedAt <= WatchingStaleMs) return false
+    return state.watchingNow.none { live ->
+        live.profile.profileId == popup.person.profileId && live.contentId == event.payload.contentId
     }
 }
 
-@Composable
-private fun SocialPopupStack(
-    rendered: List<SocialPopup>,
-    showing: List<SocialPopup>,
-    onGone: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val hover = remember { MutableInteractionSource() }
-    val hovered by hover.collectIsHoveredAsState()
-    LaunchedEffect(hovered) { DesktopSocialPopups.setHovered(hovered) }
-    Column(modifier.hoverable(hover), horizontalAlignment = Alignment.End) {
-        rendered.forEach { popup ->
-            key(popup.key) {
-                val visible = remember { MutableTransitionState(false) }
-                visible.targetState = showing.any { it.key == popup.key }
-                AnimatedVisibility(
-                    visibleState = visible,
-                    enter = slideInHorizontally(PopupMotion) { it } + fadeIn(PopupFade) + expandVertically(PopupResize, expandFrom = Alignment.Top),
-                    exit = slideOutHorizontally(PopupMotion) { it } + fadeOut(PopupFade) + shrinkVertically(PopupResize, shrinkTowards = Alignment.Top),
-                ) {
-                    // The gap travels with its card, so a collapsing slot takes its spacing with it.
-                    SocialPopupCard(
-                        popup,
-                        Modifier.padding(top = PopupGap).clickable(enabled = visible.targetState) { DesktopSocialPopups.onClick(popup) },
-                    )
-                }
-                if (visible.isIdle && !visible.currentState && !visible.targetState) {
-                    LaunchedEffect(Unit) { onGone(popup.key) }
-                }
-            }
-        }
-    }
-}
-
-private val PopupGap = 10.dp
-private val PopupMotion = tween<IntOffset>(durationMillis = 280, easing = FastOutSlowInEasing)
-private val PopupFade = tween<Float>(durationMillis = 220)
-private val PopupResize = tween<IntSize>(durationMillis = 240, easing = FastOutSlowInEasing)
+private const val WatchingStaleMs = 10L * 60L * 1000L

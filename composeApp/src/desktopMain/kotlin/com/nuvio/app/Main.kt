@@ -72,6 +72,7 @@ import com.nuvio.app.features.tray.DesktopSingleInstance
 import com.nuvio.app.features.tray.DesktopStartWithWindows
 import com.nuvio.app.features.tray.DesktopTrayController
 import com.nuvio.app.features.tray.DesktopTrayPreferences
+import com.nuvio.app.features.tray.DesktopTraySingleClick
 import androidx.compose.ui.window.Tray
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
@@ -223,16 +224,23 @@ fun main(args: Array<String>) {
         // The tray icon is where Nuvio lives once closing hides it: shown unless closing quits, and always
         // while the window is hidden (otherwise there would be no way back).
         if (smokePlayerUrl == null && (trayPreferences.closeAction != DesktopCloseAction.Quit || !windowVisible)) {
+            val popupsPausedUntil by DesktopSocialPopups.pausedUntilMs.collectAsState()
             Tray(
                 icon = painterResource(appIconState.selected.transparentPreviewResource),
                 tooltip = "Nuvio Z",
                 onAction = ::openFromTray,
                 menu = {
                     Item("Open Nuvio Z", onClick = ::openFromTray)
+                    if (popupsPausedUntil == null) {
+                        Item("Pause pop-ups for 1 hour", enabled = trayPreferences.popupsEnabled, onClick = { DesktopSocialPopups.pause() })
+                    } else {
+                        Item("Resume pop-ups", onClick = DesktopSocialPopups::resume)
+                    }
                     Separator()
                     Item("Quit Nuvio Z", onClick = ::quitApp)
                 },
             )
+            DesktopTraySingleClick(onClick = ::openFromTray)
         }
         if (smokePlayerUrl == null) DesktopSocialPopupWindow()
 

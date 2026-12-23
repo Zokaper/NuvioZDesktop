@@ -3,6 +3,8 @@ package com.nuvio.app.features.tray
 import androidx.compose.ui.awt.ComposeWindow
 import coil3.PlatformContext
 import java.awt.Frame
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import javax.swing.SwingUtilities
 import coil3.SingletonImageLoader
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +68,7 @@ internal object DesktopTrayController {
 
     fun hide() {
         if (!_windowVisible.value) return
+        raiseWhenOpened = false
         _windowVisible.value = false
         releaseJob?.cancel()
         releaseJob = scope.launch { releaseMemoryWhileHidden() }
@@ -95,10 +98,48 @@ internal object DesktopTrayController {
     /** The live main window, while there is one; set and cleared by `Main.kt`. */
     @Volatile
     var mainWindow: ComposeWindow? = null
+        set(value) {
+            field = value
+            if (value != null && raiseWhenOpened) {
+                raiseWhenOpened = false
+                raiseOnceOpen(value)
+            }
+        }
 
-    /** Restores a minimised window and raises it; a window being re-created raises itself when it opens. */
+    /** [bringToFront] was asked for while the window was still being re-created. */
+    @Volatile
+    private var raiseWhenOpened = false
+
+    /**
+     * Restores a minimised window and raises it. A window on its way back from the tray does not exist yet;
+     * it is raised as soon as it opens. It used to be left to open by itself, and since Windows only gives
+     * the foreground to a window that asks, it could come up behind whatever was in front.
+     */
     fun bringToFront() {
-        val window = mainWindow ?: return
+        val window = mainWindow
+        if (window == null) {
+            raiseWhenOpened = true
+            return
+        }
+        raise(window)
+    }
+
+    private fun raiseOnceOpen(window: ComposeWindow) {
+        SwingUtilities.invokeLater {
+            if (window.isShowing) {
+                raise(window)
+                return@invokeLater
+            }
+            window.addWindowListener(object : WindowAdapter() {
+                override fun windowOpened(e: WindowEvent?) {
+                    window.removeWindowListener(this)
+                    raise(window)
+                }
+            })
+        }
+    }
+
+    private fun raise(window: ComposeWindow) {
         SwingUtilities.invokeLater {
             if (window.extendedState and Frame.ICONIFIED != 0) window.extendedState = window.extendedState and Frame.ICONIFIED.inv()
             // Over another app `toFront()` is refused (see DesktopWindowForeground); a moment of
