@@ -1019,6 +1019,10 @@ val windowsPlayerBridgeCommand = if (missingWindowsPlayerBridgeInputs.isNotEmpty
         "Shell32.lib",
         "D3d11.lib",
     ).joinToString(" ")
+    windowsCompilerCommand(compileCommand, windowsPlayerBridgeScript.get().asFile)
+}
+
+fun windowsCompilerCommand(compileCommand: String, script: File): List<String> {
     val powershellCompileCommand = compileCommand.replace("\"", "__DQ__")
     val powershellCommand = """
         ${'$'}ErrorActionPreference = 'Stop'
@@ -1035,7 +1039,7 @@ val windowsPlayerBridgeCommand = if (missingWindowsPlayerBridgeInputs.isNotEmpty
           exit 1
         }
         ${'$'}vcvars = ([string]${'$'}vcvars).Trim()
-        ${'$'}bat = ${psSingleQuote(windowsPlayerBridgeScript.get().asFile.absolutePath)}
+        ${'$'}bat = ${psSingleQuote(script.absolutePath)}
         ${'$'}compile = ${psSingleQuote(powershellCompileCommand)}.Replace('__DQ__', ${'$'}dq)
         ${'$'}lines = @(
           '@echo off',
@@ -1050,7 +1054,7 @@ val windowsPlayerBridgeCommand = if (missingWindowsPlayerBridgeInputs.isNotEmpty
         ${'$'}code = ${'$'}LASTEXITCODE
         if (${'$'}code -ne 0) { exit ${'$'}code }
     """.trimIndent()
-    listOf(
+    return listOf(
         "powershell",
         "-NoProfile",
         "-ExecutionPolicy",
@@ -1659,6 +1663,29 @@ fun publishMacosDmgArtifact(dmg: File) {
     logger.lifecycle("Published macOS DMG artifact: ${publishedDmg.absolutePath}")
 }
 
+// jpackage's MSI deletes the whole install folder when a version is removed, which includes every
+// update, and takes any other files in that folder with it. prepare-msi.ps1 takes that step out, and
+// this DLL stops the versions already installed from doing it one last time.
+val windowsInstallerDir = layout.projectDirectory.dir("src/desktopMain/native/windows/installer")
+val windowsUpgradeDll = layout.buildDirectory.file("native/windows/installer/upgrade.dll")
+val buildWindowsUpgradeAction = tasks.register<Exec>("buildWindowsUpgradeAction") {
+    notCompatibleWithConfigurationCache("Builds a host-local installer DLL with MSVC.")
+    enabled = isWindowsHost
+    val source = windowsInstallerDir.file("upgrade.cpp").asFile
+    val dll = windowsUpgradeDll.get().asFile
+    inputs.file(source)
+    outputs.file(dll)
+    workingDir(dll.parentFile)
+    doFirst { dll.parentFile.mkdirs() }
+    commandLine(
+        windowsCompilerCommand(
+            "cl /nologo /LD /MT /O2 /EHsc /W4 /WX /std:c++17 /DUNICODE /D_UNICODE " +
+                "${cmdQuote(source.absolutePath)} /Feupgrade.dll /link /INCREMENTAL:NO Msi.lib Advapi32.lib",
+            dll.parentFile.resolve("build-upgrade.bat"),
+        ),
+    )
+}
+
 fun publishWindowsMsiOutput(release: Boolean) {
     if (!isWindowsHost) return
 
@@ -1666,12 +1693,20 @@ fun publishWindowsMsiOutput(release: Boolean) {
     val outputDir = layout.buildDirectory.dir("compose/binaries/$distributionName/msi").get().asFile
     val finalMsi = outputDir.resolve("$desktopArtifactName-Windows-$windowsPlayerBridgeArch-$desktopReleaseVersionName.msi")
     val defaultMsi = outputDir.resolve("$desktopPackageName-$desktopWindowsMsiVersion.msi")
-    val sourceMsi = defaultMsi.takeIf { it.exists() }
-        ?: finalMsi.takeIf { it.exists() }
-        ?: error("Expected Windows MSI output in ${outputDir.absolutePath}")
+    check(defaultMsi.isFile) { "Expected Windows MSI output at ${defaultMsi.absolutePath}" }
 
-    if (sourceMsi.canonicalFile != finalMsi.canonicalFile) {
-        sourceMsi.copyTo(finalMsi, overwrite = true)
+    // jpackage's own file never survives this: until it is prepared it is not safe to install.
+    try {
+        val exitCode = ProcessBuilder(
+            "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            "-File", windowsInstallerDir.file("prepare-msi.ps1").asFile.absolutePath,
+            "-Msi", defaultMsi.absolutePath,
+            "-UpgradeDll", windowsUpgradeDll.get().asFile.absolutePath,
+        ).inheritIO().start().waitFor()
+        check(exitCode == 0) { "prepare-msi.ps1 failed ($exitCode): this MSI could delete a user's files" }
+        defaultMsi.copyTo(finalMsi, overwrite = true)
+    } finally {
+        defaultMsi.delete()
     }
 
     logger.lifecycle("Windows MSI artifact: ${finalMsi.absolutePath}")
@@ -1733,6 +1768,12 @@ tasks.matching { it.name == "notarizeReleaseDmg" }.configureEach {
     doLast {
         renameMacosDmgOutput(release = true)
     }
+}
+
+tasks.matching { it.name == "packageMsi" || it.name == "packageReleaseMsi" }.configureEach {
+    dependsOn(buildWindowsUpgradeAction)
+    inputs.file(windowsInstallerDir.file("prepare-msi.ps1"))
+    inputs.file(windowsUpgradeDll)
 }
 
 tasks.matching { it.name == "packageMsi" }.configureEach {

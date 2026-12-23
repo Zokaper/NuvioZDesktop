@@ -305,6 +305,26 @@ jobs:
             exit 1
           }
 
+      # Real installs on a throwaway machine: updating or removing the app must not touch other files
+      # in its folder. The published MSI needs a lower serial, or Windows does not see an update.
+      - name: Test update and uninstall
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $serial = [int](Select-String -Path composeApp\Configuration\DesktopReleaseSerial.properties -Pattern '^RELEASE_SERIAL=(\d+)').Matches[0].Groups[1].Value
+          $tag = gh release list --exclude-pre-releases --exclude-drafts --limit 20 --json tagName --jq '.[].tagName' |
+            Where-Object { $_ -match '\+(\d+)$' -and [int]$Matches[1] -lt $serial } | Select-Object -First 1
+          if (!$tag) { throw "No published release below serial $serial" }
+          $previous = "$env:RUNNER_TEMP\previous"
+          gh release download $tag --pattern 'Nuvio-Z-Windows-x64-*.msi' --dir $previous
+          if ($LASTEXITCODE) { throw "Could not download $tag" }
+          Write-Host "Updating from $tag"
+          $msi = (Get-ChildItem composeApp\build\compose\release-msis\*.msi | Select-Object -First 1).FullName
+          powershell -NoProfile -ExecutionPolicy Bypass -File composeApp\src\desktopMain\native\windows\installer\test-upgrade.ps1 `
+            -Msi $msi -Previous (Get-ChildItem "$previous\*.msi" | Select-Object -First 1).FullName
+          if ($LASTEXITCODE) { exit 1 }
+
       - name: Upload MSI
         uses: actions/upload-artifact@v7
         with:
