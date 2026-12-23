@@ -1122,6 +1122,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     // Drains mpv's event queue (property observations, async replies, log lines).
     dispatch_queue_t _mpvDrainQueue;
     std::atomic_bool _mpvDrainStopped;
+    std::atomic_bool _audioTracksReady;
     // True once mpv reports current-ao == avfoundation. That AO buffers deeply
     // inside AVSampleBufferAudioRenderer, so softvol changes lag; its own
     // renderer volume (ao-volume) applies instantly.
@@ -1186,6 +1187,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     _mpvEventQueue = dispatch_queue_create("com.nuvio.desktop.mpv-events", DISPATCH_QUEUE_SERIAL);
     _mpvDrainQueue = dispatch_queue_create("com.nuvio.desktop.mpv-drain", DISPATCH_QUEUE_SERIAL);
     _mpvDrainStopped.store(false);
+    _audioTracksReady.store(false);
     _aoIsAvfoundation.store(false);
     _requestedVolumePercent.store(100.0);
     _javaVm = javaVm;
@@ -2209,6 +2211,12 @@ static void nuvioMpvWakeup(void *ctx) {
         mpv_event *event = mpv_wait_event(mpv, 0);
         if (!event || event->event_id == MPV_EVENT_NONE) break;
         switch (event->event_id) {
+            case MPV_EVENT_START_FILE:
+                _audioTracksReady.store(false);
+                break;
+            case MPV_EVENT_FILE_LOADED:
+                _audioTracksReady.store(true);
+                break;
             case MPV_EVENT_PROPERTY_CHANGE: {
                 mpv_event_property *prop = (mpv_event_property *)event->data;
                 if (event->reply_userdata == 2 && prop && prop->format == MPV_FORMAT_STRING) {
@@ -2486,7 +2494,7 @@ static void nuvioMpvWakeup(void *ctx) {
 }
 
 - (NSString *)audioTracksJson {
-    return [self tracksJsonForType:@"audio"];
+    return _audioTracksReady.load() ? [self tracksJsonForType:@"audio"] : @"[]";
 }
 
 - (NSString *)subtitleTracksJson {

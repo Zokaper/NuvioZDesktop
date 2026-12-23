@@ -1,4 +1,28 @@
-Last updated: 2026-11-11
+Last updated: 2026-12-23
+
+## Unhappy paths, restarted (2026-12-23, unreleased)
+
+Plan: `Nuvio Z/PLAN-unhappy-paths-2.md`. Branch `claude/unhappy-paths-2` here (from `Dev`, 0.1.31-alpha-z4)
+and in nuvio-z (from `main`, 0.6.2-z5). The November `claude/unhappy-paths` and the Rhodes server branches
+are parked; do not merge them. Stage 0 is in:
+
+- A source that dies mid-episode hands its position to the next one (`FailoverResume`).
+- `PlatformLink`: Android, iOS and desktop report going offline as it happens.
+- **Recovery stays on the episode being watched.** The launch chain only covers the episode the player was
+  opened with; it used to replay that one after a binge had moved on. Backups ranked for the next episode
+  no longer serve the current one, and a renewed link must be the same file (`PlayerCredentialRefresh`).
+  This matches the Mentalist report, but there is no device trace, so it is unconfirmed.
+- The player no longer re-downloads the whole social state on every 20 s heartbeat. Join requests are pushed;
+  a poll every 5 minutes stays as a safety net.
+
+- **Desktop audio language** (from the Rhodes branch): audio tracks are offered only once mpv can switch them, and
+  the menu goes through the player runtime, so the preferred language applies and one click is enough.
+
+Verified 2026-12-23: 3,927 tests, 0 failures, 1 skipped (rest, playback, downloads). The download E2E part was
+stopped at 39 passed: downloads are untouched here. The Windows bridge builds. No app run yet.
+
+**Test runs are shorter now.** `scripts/run-desktop-tests-split.sh` runs `quick` (no screenshot harnesses, no
+download E2E); `--full` is for releases.
 
 ## Critical hotfix: desktop released, mobile linker retry
 

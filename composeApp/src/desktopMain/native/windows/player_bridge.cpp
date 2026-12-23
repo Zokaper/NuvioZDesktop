@@ -50,7 +50,9 @@ typedef enum mpv_event_id {
     MPV_EVENT_NONE = 0,
     MPV_EVENT_SHUTDOWN = 1,
     MPV_EVENT_LOG_MESSAGE = 2,
+    MPV_EVENT_START_FILE = 6,
     MPV_EVENT_END_FILE = 7,
+    MPV_EVENT_FILE_LOADED = 8,
     MPV_EVENT_PLAYBACK_RESTART = 21,
 } mpv_event_id;
 
@@ -1423,7 +1425,8 @@ public:
     }
 
     std::string audioTracksJson() {
-        return tracksJsonForType("audio");
+        // The demuxer can expose tracks before mpv can switch the active audio.
+        return audioTracksReady.load() ? tracksJsonForType("audio") : "[]";
     }
 
     std::string subtitleTracksJson() {
@@ -1599,6 +1602,7 @@ private:
     std::atomic_bool shuttingDown = false;
     std::atomic_bool hwdecLogged = false;  // one-shot log for hwdec-current
     std::atomic_bool firstFrameRendered = false;
+    std::atomic_bool audioTracksReady = false;
 
     bool hasAppliedSubtitleStyle = false;
     bool appliedSubtitleUseLibass = false;
@@ -2152,11 +2156,6 @@ private:
             syncControls();
             return;
         }
-        if (type == "selectAudioTrack") {
-            selectAudioTrackId((int)std::llround(value));
-            syncControls();
-            return;
-        }
         if (type == "selectSubtitleTrack") {
             selectSubtitleTrackId((int)std::llround(value));
             syncControls();
@@ -2262,6 +2261,12 @@ private:
             if (!event) continue;
             if (event->event_id == MPV_EVENT_SHUTDOWN) {
                 return;
+            }
+            if (event->event_id == MPV_EVENT_START_FILE) {
+                audioTracksReady.store(false);
+            }
+            if (event->event_id == MPV_EVENT_FILE_LOADED) {
+                audioTracksReady.store(true);
             }
             if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) {
                 firstFrameRendered.store(true);

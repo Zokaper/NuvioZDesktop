@@ -28,7 +28,6 @@ import com.nuvio.app.features.player.WatchTogetherBridgeState
 import com.nuvio.app.features.player.PlayerOpeningFact
 import com.nuvio.app.features.player.PlayerResizeMode
 import com.nuvio.app.features.player.SUBTITLE_DELAY_MAX_MS
-import com.nuvio.app.features.player.findPreferredAudioTrackIndex
 import com.nuvio.app.features.player.SUBTITLE_DELAY_MIN_MS
 import com.nuvio.app.features.player.SubtitleColorSwatches
 import com.nuvio.app.features.player.SubtitleOutlineColorSwatches
@@ -1409,37 +1408,14 @@ internal class NativePlayerController(
             )
         }
 
-    private var lastAudioLanguagePreferences: List<String> = emptyList()
-
     override fun applyAudioLanguagePreferences(languages: List<String>) {
-        val preferredLanguages = languages
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-        if (preferredLanguages.isEmpty()) return
-        lastAudioLanguagePreferences = preferredLanguages
-
+        if (languages.isEmpty()) return
+        val current = handle.takeIf { it != 0L } ?: return
         val tracks = getAudioTracks()
-        if (tracks.isEmpty()) {
-            log.d { "applyAudioLanguagePreferences deferred: no audio tracks available yet for preferences=$preferredLanguages" }
-            return
-        }
-
-        val trackIndex = resolvePreferredAudioTrackIndex(tracks, preferredLanguages)
-        if (trackIndex >= 0) {
-            val selectedTrack = tracks[trackIndex]
-            log.d {
-                "applyAudioLanguagePreferences selected track index=$trackIndex (id=${selectedTrack.id}, lang=${selectedTrack.language}, label=${selectedTrack.label}) for preferences=$preferredLanguages among tracks=${tracks.map { "${it.index}:${it.language ?: it.label}" }}"
-            }
-            selectAudioTrack(trackIndex)
-        } else {
-            log.d {
-                "applyAudioLanguagePreferences no matching track for preferences=$preferredLanguages among tracks=${tracks.map { "${it.index}:${it.language ?: it.label}" }}"
-            }
-            if (trackIndex >= 0) {
-                selectAudioTrack(trackIndex)
-                return
-            }
-        }
+        val track = tracks.getOrNull(resolvePreferredAudioTrackIndex(tracks, languages)) ?: return
+        val trackId = track.id.toIntOrNull() ?: return
+        log.d { "applyAudioLanguagePreferences trackId=$trackId language=${track.language} preferences=$languages" }
+        NativePlayerBridge.selectAudioTrack(current, trackId)
     }
 
     override fun selectAudioTrack(index: Int) {

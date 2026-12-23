@@ -56,6 +56,7 @@ struct Player {
     std::thread eventThread;
     std::atomic<bool> running{false};
     std::atomic<bool> ended{false};
+    std::atomic<bool> audioTracksReady{false};
     jobject eventSink = nullptr;    // global ref, JS control events dispatch here
     jmethodID eventMethod = nullptr; // onPlayerEvent(String, double)
     // Phase 2: WebKitGTK controls overlay, all touched only on the GTK thread
@@ -903,7 +904,7 @@ gboolean pushPlayerUpdate(gpointer data) {
     volumeLevel = std::max(0.0, std::min(kMaxVolumePercent / 100.0, volumeLevel));
     bool paused = mpvGetFlag(player->mpv, "pause");
     bool loading = playerLoading(player);
-    std::string audioTracks = buildTracksJson(player->mpv, "audio");
+    std::string audioTracks = player->audioTracksReady.load() ? buildTracksJson(player->mpv, "audio") : "[]";
     std::string subtitleTracks = buildTracksJson(player->mpv, "sub");
     char head[224];
     snprintf(head, sizeof(head),
@@ -1521,7 +1522,11 @@ void runEventLoop(Player *player) {
             }
             case MPV_EVENT_START_FILE:
                 player->ended.store(false);
+                player->audioTracksReady.store(false);
                 player->firstFrameShown.store(false);  // re-show loading for the new file
+                break;
+            case MPV_EVENT_FILE_LOADED:
+                player->audioTracksReady.store(true);
                 break;
             case MPV_EVENT_PLAYBACK_RESTART:
                 player->firstFrameShown.store(true);
@@ -1922,7 +1927,7 @@ JNIEXPORT void JNICALL NP(setResizeMode)(JNIEnv *, jobject, jlong handle, jint m
 
 JNIEXPORT jstring JNICALL NP(audioTracksJson)(JNIEnv *env, jobject, jlong handle) {
     Player *p = asPlayer(handle);
-    if (!p) return utf8ToJstring(env, "[]");
+    if (!p || !p->audioTracksReady.load()) return utf8ToJstring(env, "[]");
     return utf8ToJstring(env, buildTracksJson(p->mpv, "audio"));
 }
 

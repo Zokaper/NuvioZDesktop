@@ -5,7 +5,10 @@ import co.touchlab.kermit.Logger
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.nuvio.app.core.sync.SyncClientIdentity
 import com.nuvio.app.features.social.SocialPlaybackState
 import com.nuvio.app.features.social.SocialPresenceHeartbeatMs
@@ -19,6 +22,7 @@ import com.nuvio.app.features.watchparty.WatchPartyRepository
 import com.nuvio.app.features.watchparty.WatchPartySessionCoordinator
 import kotlinx.coroutines.delay
 import kotlin.uuid.ExperimentalUuidApi
+import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
 /**
@@ -39,6 +43,7 @@ internal fun PlayerScreenRuntime.BindSocialPresenceEffect() {
     val deviceId = remember { SyncClientIdentity.currentClientId() }
     val sessionId = remember { Uuid.random().toString() }
     val attachmentId = remember { Uuid.random().toString() }
+    var lastJoinRequestPoll by remember { mutableStateOf<TimeSource.Monotonic.ValueTimeMark?>(null) }
     val videoKey = "$parentMetaType:$parentMetaId:$activeVideoId:$activeSeasonNumber:$activeEpisodeNumber"
     val defaultJoinPolicy = SocialRepository.uiState.value.me?.defaultJoinPolicy
         ?: com.nuvio.app.features.social.WatchJoinPolicy.approval
@@ -59,7 +64,10 @@ internal fun PlayerScreenRuntime.BindSocialPresenceEffect() {
      */
     suspend fun deliverJoinsToHost() {
         val policy = SocialPresenceSession.state.value.effectivePolicy
-        if (shouldPollForJoinRequests(policy)) SocialRepository.refresh(forceLoading = false)
+        if (shouldPollForJoinRequests(policy, lastJoinRequestPoll?.elapsedNow()?.inWholeMilliseconds)) {
+            lastJoinRequestPoll = TimeSource.Monotonic.markNow()
+            SocialRepository.refresh(forceLoading = false)
+        }
         if (shouldDiscoverPromotedParty(policy, WatchPartyRepository.uiState.value.party)) {
             WatchPartySessionCoordinator.discoverPromotedParty()
         }

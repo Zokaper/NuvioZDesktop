@@ -497,7 +497,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
     // because the seek, subtitle and watchdog paths all read it and mean the weaker thing.
     val openingOverlayWanted = playerSettingsUiState.showLoadingOverlay &&
         !firstFrameReached &&
-        (errorMessage == null || args.onFatalPlaybackError != null)
+        (errorMessage == null || launchSourceChainActive)
     val waitingForHostToPlay = activeParty?.takeIf { party ->
         party.hostProfileId != watchPartyUiState.activeProfileId &&
             party.status in setOf(WatchPartyStatus.lobby, WatchPartyStatus.paused) &&
@@ -1818,19 +1818,16 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
             }
         }
         "selectAudioTrack" -> {
-            // The controls webview sends the track id (trackIdValue); map it back
-            // to the logical index that selectAudioTrack() expects (falling back to
-            // treating the value as an index if no id matches).
-            val requestedId = value.toInt()
-            val index = audioTracks.firstOrNull { it.id == requestedId.toString() }?.index
-                ?: audioTracks.firstOrNull { it.index == requestedId }?.index
-                ?: requestedId
+            val controller = playerController ?: return true
+            // The native menu can see the tracks before the runtime's next snapshot.
+            val requestedId = value.toInt().toString()
+            val track = controller.getAudioTracks().firstOrNull { it.id == requestedId } ?: return true
             playerControlsLog.d {
-                "selectAudioTrack id=$requestedId index=$index tracks=${audioTracks.size} ${playerControlLogContext()}"
+                "selectAudioTrack id=$requestedId index=${track.index} ${playerControlLogContext()}"
             }
-            selectedAudioIndex = index
-            persistAudioPreference(audioTracks.firstOrNull { it.index == index })
-            playerController?.selectAudioTrack(index)
+            selectedAudioIndex = track.index
+            persistAudioPreference(track)
+            controller.selectAudioTrack(track.index)
         }
         "fetchAddonSubtitles" -> fetchAddonSubtitlesForActiveItem()
         "selectAddonSubtitle" -> {

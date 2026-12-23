@@ -6,6 +6,8 @@
 // scripts/run-desktop-tests-split.sh rather than raising the cap: each part stays well under it.
 //
 // Select a part with -PnzPart=<part>:
+//   quick     everything except the *Harness screenshot generators and the E2E class. The normal run:
+//             on 2026-12-23 twelve harnesses were 454 of 534 test seconds. Not one of the four parts.
 //   rest      everything outside the four packages below (includes the slow promo render harness)
 //   playback  com.nuvio.app.features.{player,playback,watchparty}.*
 //   downloads com.nuvio.app.features.downloads.* except the E2E class
@@ -21,6 +23,7 @@ allprojects {
         t.filter { f ->
             f.failOnNoMatchingTests = true
             switch (part) {
+                case "quick": f.excludeTestsMatching("*Harness"); f.excludeTestsMatching(e2e); break
                 case "e2e": f.includeTestsMatching(e2e); break
                 case "downloads": f.includeTestsMatching("com.nuvio.app.features.downloads.*"); f.excludeTestsMatching(e2e); break
                 case "playback": heavy.drop(1).each { f.includeTestsMatching(it) }; break
