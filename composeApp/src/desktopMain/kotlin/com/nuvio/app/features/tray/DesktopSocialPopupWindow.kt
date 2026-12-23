@@ -117,8 +117,8 @@ private class DesktopSocialPopupHost {
 
     private fun hide() {
         val window = window ?: return
-        window.isVisible = false
         cut(window, rows = 0)
+        window.isVisible = false
     }
 
     fun dispose() {
@@ -163,11 +163,15 @@ private class DesktopSocialPopupHost {
         cut(this, rows = 0)
     }
 
-    /** Only the bottom [rows] card slots exist as far as Windows is concerned. */
+    /**
+     * Only the bottom [rows] card slots exist as far as Windows is concerned; with none, one pixel in the
+     * screen's corner. Not an empty shape: AWT turns that into no shape at all, which is the whole window.
+     */
     private fun cut(window: ComposeWindow, rows: Int) {
-        val height = if (rows == 0) 0 else WindowMargin + rows * SlotHeight
+        val height = WindowMargin + rows * SlotHeight
         runCatching {
-            window.shape = if (rows == 0) Rectangle(0, 0, 0, 0) else Rectangle(0, WindowHeight - height, WindowWidth, height)
+            window.shape = if (rows == 0) Rectangle(WindowWidth - 1, WindowHeight - 1, 1, 1)
+            else Rectangle(0, WindowHeight - height, WindowWidth, height)
         }.onFailure { log.w(it) { "could not shape the pop-up window" } }
     }
 
