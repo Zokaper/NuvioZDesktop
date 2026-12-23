@@ -289,6 +289,24 @@ class DesktopDownloadQueueE2ETest {
         assertEquals(2, server.requestCount(episode.path), "the retry should have resumed rather than restarted")
     }
 
+    @Test
+    fun `a resume answered from another offset starts over instead of corrupting the file`() {
+        val episode = publishEpisode(1)
+        server.failNextRequests(
+            episode.path,
+            FaultyMediaServer.Behavior.DropConnection(bytesBeforeDrop = episode.content.size / 3L),
+            FaultyMediaServer.Behavior.ServeFrom(start = 100L),
+        )
+
+        enqueue(episode)
+        awaitQueueDrained()
+
+        val item = itemFor(episode)
+        assertEquals(DownloadStatus.Completed, item.status)
+        assertContentOnDisk(item, episode.content)
+        assertEquals(0L, server.rangeStarts(episode.path).last(), "the file should have been fetched again from zero")
+    }
+
     /**
      * The reported Punisher stall: 5.8 of 6.2 GB, "Retrying", it does retry, nothing happens.
      *

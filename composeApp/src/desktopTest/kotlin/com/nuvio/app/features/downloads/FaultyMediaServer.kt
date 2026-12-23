@@ -55,6 +55,13 @@ internal class FaultyMediaServer : AutoCloseable {
          */
         data object NeverAnswer : Behavior
 
+        /**
+         * Answer a range request with a 206 for the range starting at [start] instead.
+         *
+         * Honest about it in `Content-Range`, which is the only thing that gives it away.
+         */
+        data class ServeFrom(val start: Long) : Behavior
+
         /** Serve correctly, but slowly enough for queue controls to interrupt it. */
         data class Throttle(val delayPerChunkMs: Long) : Behavior
 
@@ -214,6 +221,8 @@ internal class FaultyMediaServer : AutoCloseable {
             }
 
             is Behavior.Serve -> writeBody(output, content, effectiveRangeStart, limit = Long.MAX_VALUE)
+
+            is Behavior.ServeFrom -> writeBody(output, content, behavior.start, limit = Long.MAX_VALUE)
 
             is Behavior.Throttle -> writeBody(
                 output = output,
