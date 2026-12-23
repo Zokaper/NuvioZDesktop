@@ -1,5 +1,25 @@
 Last updated: 2026-12-23
 
+## Tray and Social pop-ups polished (2026-12-23, unreleased, branch `claude/tray-polish`)
+
+Branched from `claude/unhappy-paths-2` at `ab9d3e830`; no backend change. Pop-ups were "janky" for three measured reasons:
+
+- **A new window per pop-up.** Each made its own Direct3D device on the UI thread (340-680 ms in the debug logs) and was
+  resized on every frame of the slide (130-340 ms a time), so the 280 ms animation was never seen and Nuvio froze under it.
+- **The clock ran from the offer, not from when the card was visible.** Reproduced on a cold start: up after 6 s, gone 1.6 s
+  later. That is the "pops up for a second and disappears" report.
+- **"Is watching" could pop up to six hours late**, after a sign-in or a reconnect.
+
+Now `DesktopSocialPopupWindow` keeps one window, made 4 s after start, never resized, its shape cut to the cards that are up,
+drawn in software on Windows (~100 MB less than Direct3D). A card waits up to 1 s for its picture and for steady frames, then
+slides in; it is up five seconds in all (maintainer's choice, no buttons). A pointer holds it only once it has moved over it.
+"Is watching" older than 10 minutes stays in the Inbox unless the friend is still on that title.
+
+Tray: one left click opens Nuvio on Windows; the menu has "Pause pop-ups for 1 hour" (not kept over a restart); a window coming
+back from the tray asks for the foreground once it opens. Pop-ups missed over fullscreen or while paused stay in the Inbox.
+
+`DesktopPopupMotionHarness` (`NUVIO_POPUP_MOTION=1`) measures what is on the screen from outside.
+
 ## Unhappy paths, restarted (2026-12-23, unreleased)
 
 **Desktop debug 142 (2026-12-23):** shared changes from mobile debug 122. Instant skips a speed test whose answer cannot

@@ -127,6 +127,9 @@ internal object DesktopSocialPopups {
     /** The pointer is over the stack: nothing goes until it leaves. */
     fun setHovered(hovered: Boolean) = mutate { now -> if (hovered) queue.hold(now) else queue.release(now) }
 
+    /** Straight to the queue, past the ledger and the settings: for `DesktopPopupMotionHarness`. */
+    internal fun offerForTest(popups: List<SocialPopup>) = mutate { now -> popups.forEach { queue.offer(it, now) } }
+
     /** Every change goes through here: publish what is on screen, then wait for the next card's time. */
     @Synchronized
     private fun mutate(change: (nowMs: Long) -> Unit) {
