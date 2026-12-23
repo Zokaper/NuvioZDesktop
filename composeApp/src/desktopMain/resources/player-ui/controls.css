@@ -223,8 +223,7 @@ button:disabled {
 .player.error-active .next-episode-card,
 .player.error-active .header-actions,
 .player.error-active .center-controls,
-.player.error-active .progress,
-.player.error-active .modal-layer {
+.player.error-active .progress {
   opacity: 0;
   pointer-events: none;
 }
@@ -1717,7 +1716,7 @@ button:disabled {
 }
 
 .playback-error-content {
-  width: min(560px, 100%);
+  width: min(680px, 100%);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1725,47 +1724,83 @@ button:disabled {
   gap: 16px;
 }
 
-.playback-error-title {
-  margin: 0;
-  color: #fff;
-  font-size: clamp(32px, 4vw, 42px);
-  line-height: 1.1;
+.playback-error-show {
+  margin: 0 0 6px;
+  color: rgba(255, 255, 255, .92);
+  font-size: 22px;
+  line-height: 28px;
   font-weight: 700;
 }
 
-.playback-error-message {
-  max-width: 560px;
+.playback-error-title {
+  max-width: 640px;
   margin: 0;
-  color: rgba(255, 255, 255, .72);
+  color: #fff;
+  font-size: clamp(26px, 2.6vw, 38px);
+  line-height: 1.18;
+  font-weight: 700;
+  text-wrap: balance;
+}
+
+.playback-error-message {
+  max-width: 540px;
+  margin: -6px 0 0;
+  color: rgba(255, 255, 255, .78);
   font-size: 18px;
-  line-height: 24px;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
+  line-height: 26px;
+  text-wrap: pretty;
+}
+
+.playback-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .playback-error-action {
-  width: min(260px, 100%);
-  min-width: 180px;
-  margin-top: 4px;
+  min-height: 48px;
   padding: 12px 20px;
   border-radius: 12px;
   background: var(--theme-accent);
   color: var(--theme-on-accent);
-  font-size: 18px;
+  font-size: 16px;
   line-height: 24px;
-  font-weight: 700;
-  text-align: center;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .playback-error-action:hover {
   background: var(--theme-accent-strong);
 }
 
-.playback-error-action:active,
-.playback-error-action.is-pressed {
-  transform: scale(.96);
+.playback-error-action.is-second {
+  background: rgba(255, 255, 255, .14);
+  color: #fff;
+}
+
+.playback-error-action.is-second:hover {
+  background: rgba(255, 255, 255, .22);
+}
+
+.playback-error-action.is-quiet {
+  background: transparent;
+  color: rgba(255, 255, 255, .75);
+}
+
+.playback-error-action.is-quiet:hover {
+  background: rgba(255, 255, 255, .08);
+  color: #fff;
+}
+
+.playback-error-action:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.playback-error-action:active {
+  transform: scale(.97);
 }
 
 .pause-metadata-overlay {

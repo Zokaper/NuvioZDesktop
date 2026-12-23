@@ -109,6 +109,9 @@ enum class PlayerControlsAction {
 
 data class PlayerOpeningFact(val label: String, val value: String)
 
+/** Z: one button on the error screen. [id] is a `PlaybackProblemAction` name. */
+data class PlaybackProblemButton(val id: String, val label: String)
+
 data class PlayerControlsState(
     val title: String = "",
     val episodeText: String = "",
@@ -148,6 +151,8 @@ data class PlayerControlsState(
     val pipWindowTitle: String = "",
     val playbackErrorTitle: String = "Playback error",
     val playbackErrorMessage: String = "",
+    /** Z: the error screen's buttons in order. A press comes back as `problemAction` with the position. */
+    val playbackErrorActions: List<PlaybackProblemButton> = emptyList(),
     val playbackErrorActionLabel: String = "Go back",
     val sourcesPanelTitle: String = "Sources",
     val episodesPanelTitle: String = "Episodes",

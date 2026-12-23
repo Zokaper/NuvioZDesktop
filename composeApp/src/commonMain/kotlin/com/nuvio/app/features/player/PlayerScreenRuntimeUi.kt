@@ -79,6 +79,9 @@ import com.nuvio.app.features.playback.PlaybackLoadingController
 import com.nuvio.app.features.playback.PlaybackLoadingFacts
 import com.nuvio.app.features.playback.PlaybackLoadingState
 import com.nuvio.app.features.playback.PlaybackProgressStep
+import com.nuvio.app.features.playback.playbackProblemActionLabel
+import com.nuvio.app.features.playback.playbackProblemActions
+import com.nuvio.app.features.playback.playbackProblemText
 import com.nuvio.app.features.playback.PlaybackQualityOptions
 import com.nuvio.app.features.playback.PlaybackQualitySheet
 import com.nuvio.app.features.playback.PlaybackSelectionResult
@@ -499,6 +502,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         !firstFrameReached &&
         (errorMessage == null || launchSourceChainActive)
     val connectionStatus = rememberConnectionStatus()
+    val stallStatus = rememberStallStatus()
     val waitingForHostToPlay = activeParty?.takeIf { party ->
         party.hostProfileId != watchPartyUiState.activeProfileId &&
             party.status in setOf(WatchPartyStatus.lobby, WatchPartyStatus.paused) &&
@@ -665,6 +669,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
     }
     val openingNamer = rememberLanguageNamer(openingLoadingState.facts, openingLoadingState.contentLanguage)
     val partyControls = if (isDesktop && com.nuvio.app.core.build.UPSTREAM_PARTY_UI_ENABLED) rememberPartyControlsState() else PlayerControlPartyState()
+    val problem = if (isDesktop) rememberPlaybackProblem() else null
+    val problemText = problem?.let { playbackProblemText(it, activeEpisodeCode()) }
     val playerControlsState = PlayerControlsState(
         title = title,
         episodeText = episodeText,
@@ -705,8 +711,18 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         pipPlaceholderTitle = stringResource(Res.string.compose_player_pip_placeholder_title),
         pipRestoreLabel = stringResource(Res.string.compose_player_pip_restore),
         pipWindowTitle = stringResource(Res.string.compose_player_pip_window_title),
-        playbackErrorTitle = stringResource(Res.string.compose_player_playback_error),
-        playbackErrorMessage = errorMessage.orEmpty(),
+        playbackErrorTitle = problemText?.title.orEmpty(),
+        playbackErrorMessage = problemText?.body.orEmpty(),
+        playbackErrorActions = problem?.let(::playbackProblemActions).orEmpty().mapIndexed { index, action ->
+            PlaybackProblemButton(
+                id = action.name,
+                label = if (index == 0 && replacementJob?.isActive == true) {
+                    stringResource(Res.string.problem_searching)
+                } else {
+                    playbackProblemActionLabel(action)
+                },
+            )
+        },
         playbackErrorActionLabel = stringResource(Res.string.compose_player_go_back),
         sourcesPanelTitle = stringResource(Res.string.compose_player_panel_sources),
         episodesPanelTitle = stringResource(Res.string.compose_player_panel_episodes),
@@ -905,7 +921,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
             .providerLine(openingLoadingState.facts)
             .orEmpty(),
         openingReleaseName = openingLoadingState.releaseName.orEmpty(),
-        partyStatus = connectionStatus ?: partyStatusBridgeState(partyStatusLine, suppressed = playerControlsLocked),
+        partyStatus = connectionStatus ?: stallStatus
+            ?: partyStatusBridgeState(partyStatusLine, suppressed = playerControlsLocked),
         watchTogether = watchTogetherBridge,
         partyTransportLocked = activeParty != null && !partyMayControl,
         partyHostName = activeParty?.let { party ->
@@ -1325,7 +1342,7 @@ internal enum class PartyRoomBackDecision { CloseRoom, ExitPlayer }
 internal fun partyRoomBackDecision(roomOpen: Boolean): PartyRoomBackDecision =
     if (roomOpen) PartyRoomBackDecision.CloseRoom else PartyRoomBackDecision.ExitPlayer
 
-private fun PlayerScreenRuntime.requestBack() {
+internal fun PlayerScreenRuntime.requestBack() {
     if (partyRoomBackDecision(partyRoomOpen) == PartyRoomBackDecision.CloseRoom) {
         partyRoomOpen = false
         controlsVisible = true
@@ -1520,6 +1537,9 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
         playerControlsLog.d { "event type=$type value=$value ${playerControlLogContext()}" }
     }
     when (type) {
+        // Z: a button on the error screen, by position.
+        "problemAction" -> return handleProblemActionAt(value.toInt())
+        "stallSwitch", "stallNotNow", "stallUndo" -> return handleStallAction(type)
         "cursorActivity" -> {
             if (!playerControlsLocked) {
                 controlsVisible = true
@@ -2647,7 +2667,10 @@ private fun BoxScope.RenderPlaybackOverlays(
                 cancelNextEpisodeTransition(suppressForCurrentEpisode = true)
             },
             errorMessage = errorMessage,
-            onDismissError = { requestBack() },
+            problem = rememberPlaybackProblem(),
+            problemBusy = replacementJob?.isActive == true,
+            problemEpisodeCode = activeEpisodeCode(),
+            onProblemAction = ::handleProblemAction,
             // The route's own state, carried through `PlayerScreenArgs` rather than rebuilt:
             // the band must say the same thing on both sides of the hand-off, and a second
             // derivation here is a second thing to drift.

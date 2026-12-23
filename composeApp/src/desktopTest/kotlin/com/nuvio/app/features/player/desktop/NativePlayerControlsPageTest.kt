@@ -172,8 +172,10 @@ class NativePlayerControlsPageTest {
         assertTrue(pill.contains("pointer-events: none"), "the pill itself must let the pointer through")
         val action = css.substringAfter("\n.party-banner-action {").substringBefore("}")
         assertTrue(action.contains("pointer-events: auto"), "the pill's buttons must take the pointer")
-        // Compact, not hidden, once the chrome has gone.
-        assertTrue(script.contains("classList.toggle(\"compact\", !state.controlsVisible)"))
+        // Compact, not hidden, once the chrome has gone. Compact drops the buttons, so a question about the
+        // source, which is asked while the chrome is hidden, stays full size.
+        assertTrue(script.contains("classList.toggle(\"compact\", !state.controlsVisible && !asksAboutSource)"))
+        assertTrue(script.contains("startsWith(\"stall\")"))
     }
 
     private fun resourceText(path: String): String =

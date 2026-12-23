@@ -237,6 +237,10 @@
     {
       "build": 142,
       "text": "Instant no longer waits for a speed test before every video when your connection is already known to be fast enough."
+    },
+    {
+      "build": 143,
+      "text": "When nothing will play, a clear screen says what happened and what you can do. A source that keeps stopping is swapped for a steadier one at the same spot: Instant does it and offers Undo, Streamlined and Classic ask first. You can turn that off in Playback settings."
     }
   ]
 }

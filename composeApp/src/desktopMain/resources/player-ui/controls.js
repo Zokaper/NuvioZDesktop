@@ -11,8 +11,8 @@ const bufferingStatus = document.getElementById("bufferingStatus");
 const playbackError = document.getElementById("playbackError");
 const playbackErrorTitle = document.getElementById("playbackErrorTitle");
 const playbackErrorMessage = document.getElementById("playbackErrorMessage");
-const playbackErrorAction = document.getElementById("playbackErrorAction");
-const playbackErrorActionLabel = document.getElementById("playbackErrorActionLabel");
+const playbackErrorShow = document.getElementById("playbackErrorShow");
+const playbackErrorActions = document.getElementById("playbackErrorActions");
 const pauseMetadataOverlay = document.getElementById("pauseMetadataOverlay");
 const pauseWatchingLabel = document.getElementById("pauseWatchingLabel");
 const pauseLogo = document.getElementById("pauseLogo");
@@ -279,6 +279,7 @@ let state = {
   playbackErrorTitle: "Playback error",
   playbackErrorMessage: "",
   playbackErrorActionLabel: "Go back",
+  playbackErrorActions: [],
   sourcesPanelTitle: "Sources",
   episodesPanelTitle: "Episodes",
   streamsPanelTitle: "Streams",
@@ -2412,7 +2413,9 @@ const renderPartyBanner = suppress => {
   partyBannerDetail.textContent = detailText;
   partyBannerDetail.hidden = detailText.length === 0;
   partyBanner.dataset.tone = String(status.tone || "neutral");
-  partyBanner.classList.toggle("compact", !state.controlsVisible);
+  // A question about the source is asked while the controls are hidden, so it keeps its buttons.
+  const asksAboutSource = String(status.action || "").startsWith("stall");
+  partyBanner.classList.toggle("compact", !state.controlsVisible && !asksAboutSource);
   const people = Array.isArray(status.people) ? status.people.slice(0, 2) : [];
   const peopleKey = people.map(person => `${person.name}|${person.avatarUrl}|${person.colorHex}`).join(",");
   // Redrawn only when the people change, so an avatar image is not reloaded on every update.
@@ -2806,6 +2809,39 @@ const renderSocialNotification = suppress => {
   });
 };
 
+// The buttons come from the player, likeliest fix first and the way out last. They are only rebuilt when they
+// change: this runs on every state push, and a button replaced under the pointer never sees its click.
+let playbackErrorActionsKey = "";
+const renderPlaybackErrorActions = fallbackLabel => {
+  const actions = Array.isArray(state.playbackErrorActions) && state.playbackErrorActions.length
+    ? state.playbackErrorActions
+    : [{ id: "GoBack", label: fallbackLabel }];
+  const key = JSON.stringify(actions);
+  if (key === playbackErrorActionsKey) return;
+  playbackErrorActionsKey = key;
+  playbackErrorActions.replaceChildren(...actions.map((action, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "playback-error-action";
+    if (action.id === "GoBack") button.classList.add("is-quiet");
+    else if (index > 0) button.classList.add("is-second");
+    button.textContent = action.label;
+    button.addEventListener("click", event => {
+      event.stopPropagation();
+      if (action.id === "GoBack") {
+        send("back", 0);
+      } else if (action.id === "ChooseSource" || action.id === "StreamInstead") {
+        sourceFilterId = "";
+        openPlayerModal("sources");
+        send("sources", 0);
+      } else {
+        send("problemAction", index);
+      }
+    });
+    return button;
+  }));
+};
+
 const renderPlaybackError = () => {
   const messageText = playbackErrorText();
   const showError = Boolean(messageText);
@@ -2816,10 +2852,10 @@ const renderPlaybackError = () => {
   playbackError.classList.toggle("visible", showError);
   playbackError.setAttribute("aria-hidden", showError ? "false" : "true");
   playbackError.setAttribute("aria-label", titleText || "Playback error");
+  playbackErrorShow.textContent = String(state.title || "").trim();
   playbackErrorTitle.textContent = titleText || "Playback error";
   playbackErrorMessage.textContent = messageText;
-  playbackErrorActionLabel.textContent = actionText || "Go back";
-  playbackErrorAction.setAttribute("aria-label", actionText || "Go back");
+  renderPlaybackErrorActions(actionText || "Go back");
 
   return showError;
 };

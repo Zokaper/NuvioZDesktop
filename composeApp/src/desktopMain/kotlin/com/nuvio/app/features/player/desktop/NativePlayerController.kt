@@ -1752,6 +1752,14 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         append(',')
         appendJsonField("playbackErrorActionLabel", playbackErrorActionLabel)
         append(',')
+        appendJsonArrayField("playbackErrorActions", playbackErrorActions) { action ->
+            append('{')
+            appendJsonField("id", action.id)
+            append(',')
+            appendJsonField("label", action.label)
+            append('}')
+        }
+        append(',')
         appendJsonField("sourcesPanelTitle", sourcesPanelTitle)
         append(',')
         appendJsonField("episodesPanelTitle", episodesPanelTitle)

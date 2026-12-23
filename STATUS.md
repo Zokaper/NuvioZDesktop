@@ -2,6 +2,10 @@ Last updated: 2026-12-23
 
 ## Unhappy paths, restarted (2026-12-23, unreleased)
 
+**Desktop debug 143 (2026-12-23):** the "will not play" screen (option B) and stall switching, shared with mobile debug 123; details
+in mobile `STATUS.md`. The controls page draws the same words and buttons; "Choose another source" opens its Sources panel over
+the error. Checked in a browser and by tests, not in the app.
+
 **Desktop debug 142 (2026-12-23):** shared changes from mobile debug 122. Instant skips a speed test whose answer cannot
 change the pick (`NetworkStrengthProbe.waitForSources`, `isAlreadyDecided`), and `ReleaseTags` compiles no patterns per call.
 Phones no longer build the controls page's lists. Desktop still rebuilds them on every position report; not measured here,
