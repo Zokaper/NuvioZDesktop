@@ -82,6 +82,11 @@ internal object DesktopSelfTest {
         if (System.getProperty("nuvio.selfTest")?.equals("true", ignoreCase = true) == true) {
             scope.launch {
                 kotlinx.coroutines.delay(AUTOSTART_DELAY_MS)
+                // ⚠ On the profile picker nothing has been pulled, and the settings check then pushes
+                // this install's stale settings over the account's. It did, on 2026-12-23.
+                while (!com.nuvio.app.AppGateResume.canResumeMain()) {
+                    kotlinx.coroutines.delay(1_000L)
+                }
                 start(window)
             }
         }

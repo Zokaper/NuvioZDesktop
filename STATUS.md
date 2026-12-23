@@ -19,7 +19,16 @@ are parked; do not merge them. Stage 0 is in:
   the menu goes through the player runtime, so the preferred language applies and one click is enough.
 
 Verified 2026-12-23: 3,927 tests, 0 failures, 1 skipped (rest, playback, downloads). The download E2E part was
-stopped at 39 passed: downloads are untouched here. The Windows bridge builds. No app run yet.
+stopped at 39 passed: downloads are untouched here. After the later fixes the `quick` set: 3,869 tests, 0 failures.
+
+**Checked in the packaged app on Windows, debug profile:** Social loads from hosted Supabase through `api.zokaper.cc`; on a
+dual-audio Baki release one click switches English to Japanese and one click switches it back. Preferred language still
+needs a file whose default track is not already English. The recovery fixes were checked on Android only.
+
+- A saved window of 158 x 37 (2026-11-05) made the app open as a sliver every time. Unusable sizes are not saved or restored.
+- ⚠ The self-test ran on the profile picker and pushed this install's old settings over the account's desktop settings for
+  profile 1. It now waits until a profile is open. Its playback and UI checks still cannot run: nothing in the app sets
+  `SelfTestHooks.navigate`, `popBackStack` or `currentRoute`.
 
 **Test runs are shorter now.** `scripts/run-desktop-tests-split.sh` runs `quick` (no screenshot harnesses, no
 download E2E); `--full` is for releases.

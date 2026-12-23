@@ -15,7 +15,18 @@ internal data class DesktopWindowGeometry(
     val y: Float,
     val width: Float,
     val height: Float,
-)
+) {
+    /**
+     * ⚠ A window caught mid-teardown reports a sliver (158 x 37 was saved on 2026-11-05), and
+     * restoring it leaves an app that opens every time but cannot be seen or used.
+     */
+    val isUsable: Boolean get() = width >= MIN_USABLE_WIDTH && height >= MIN_USABLE_HEIGHT
+
+    private companion object {
+        const val MIN_USABLE_WIDTH = 320f
+        const val MIN_USABLE_HEIGHT = 240f
+    }
+}
 
 internal object DesktopWindowModeStorage {
     private const val WasFullscreenKey = "was_fullscreen"
@@ -45,10 +56,11 @@ internal object DesktopWindowModeStorage {
         val y = store.getFloat(WindowYKey) ?: return null
         val width = store.getFloat(WindowWidthKey) ?: return null
         val height = store.getFloat(WindowHeightKey) ?: return null
-        return DesktopWindowGeometry(x = x, y = y, width = width, height = height)
+        return DesktopWindowGeometry(x = x, y = y, width = width, height = height).takeIf { it.isUsable }
     }
 
     fun saveWindowedGeometry(geometry: DesktopWindowGeometry) {
+        if (!geometry.isUsable) return
         store.putFloat(WindowXKey, geometry.x)
         store.putFloat(WindowYKey, geometry.y)
         store.putFloat(WindowWidthKey, geometry.width)
