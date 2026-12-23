@@ -97,9 +97,11 @@ internal fun PlayerScreenRuntime.BindStallSwitchEffect() {
         }
     }
     // The new file has opened. Only now is it known whether it keeps the same time.
-    LaunchedEffect(playbackSnapshot.durationMs, firstFrameReached, stallSwap) {
+    LaunchedEffect(activePlaybackKey, playbackSnapshot.durationMs, firstFrameReached, stallSwap) {
         val swap = stallSwap ?: return@LaunchedEffect
         val duration = playbackSnapshot.durationMs
+        // The last report from the old source would otherwise pass for the new one's.
+        if (playbackSnapshotKey != activePlaybackKey) return@LaunchedEffect
         if (duration <= 0L || activeStream === swap.previous) return@LaunchedEffect
         if (!keepsTheSameTime(swap.previousDurationMs, duration)) {
             stallLog.w { "stall switch: different cut (${duration}ms against ${swap.previousDurationMs}ms), going back" }
