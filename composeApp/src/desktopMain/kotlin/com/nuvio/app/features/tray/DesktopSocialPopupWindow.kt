@@ -110,7 +110,7 @@ private class DesktopSocialPopupHost {
     fun present() {
         val window = ensureWindow()
         if (!window.isVisible) {
-            window.bounds = bounds()
+            window.bounds = cornerBounds()
             window.isVisible = true
         }
     }
@@ -159,7 +159,7 @@ private class DesktopSocialPopupHost {
                 )
             }
         }
-        bounds = bounds()
+        bounds = cornerBounds()
         cut(this, rows = 0)
     }
 
@@ -171,7 +171,8 @@ private class DesktopSocialPopupHost {
         }.onFailure { log.w(it) { "could not shape the pop-up window" } }
     }
 
-    private fun bounds(): Rectangle {
+    /** Not `bounds()`: inside `ComposeWindow.apply` that is AWT's own, and quietly changes nothing. */
+    private fun cornerBounds(): Rectangle {
         val area = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
         return Rectangle(area.x + area.width - WindowWidth, area.y + area.height - WindowHeight, WindowWidth, WindowHeight)
     }
