@@ -168,6 +168,28 @@ internal actual object DownloadsPlatformDownloader {
                     lastByteAtEpochMs.set(DownloadsClock.nowEpochMs())
                 }
 
+                if (responseIsMisplacedRange(response.statusCode(), resumeFromBytes, response.contentRange())) {
+                    runCatching { response.body().close() }
+                    val wasResuming = attemptedRangeRequest
+                    tempFile.delete()
+                    resumeFromBytes = 0L
+                    downloadedBytes = 0L
+                    attemptedRangeRequest = false
+                    if (wasResuming) {
+                        response = sendDownloadRequest(client, request, null)
+                        lastByteAtEpochMs.set(DownloadsClock.nowEpochMs())
+                    }
+                    if (!wasResuming || responseIsMisplacedRange(response.statusCode(), 0L, response.contentRange())) {
+                        runCatching { response.body().close() }
+                        listener.onFailed(
+                            DownloadFailureReason.Transient,
+                            "Download server sent the wrong part of the file",
+                            0L,
+                        )
+                        return@launch
+                    }
+                }
+
                 if (response.statusCode() !in 200..299) {
                     val statusCode = response.statusCode()
                     runCatching { response.body().close() }
@@ -180,7 +202,12 @@ internal actual object DownloadsPlatformDownloader {
                 }
 
                 val isPartialResume =
-                    responseAppendsToPartial(attemptedRangeRequest, response.statusCode(), resumeFromBytes)
+                    responseAppendsToPartial(
+                        attemptedRangeRequest,
+                        response.statusCode(),
+                        resumeFromBytes,
+                        response.contentRange(),
+                    )
                 val appendToTemp = isPartialResume
                 val startingBytes = if (appendToTemp) resumeFromBytes else 0L
                 // A 200 answer to a range request means the server either ignores ranges or
@@ -194,7 +221,7 @@ internal actual object DownloadsPlatformDownloader {
                 val totalBytes = resolveTotalBytes(
                     startingBytes = startingBytes,
                     isPartialResume = isPartialResume,
-                    contentRangeHeader = response.headers().firstValue("Content-Range").orElse(null),
+                    contentRangeHeader = response.contentRange(),
                     contentLength = response.headers().firstValue("Content-Length").orElse(null)?.toLongOrNull(),
                 )
                 listener.onOpened(
@@ -585,3 +612,5 @@ private fun finalizePartialFile(tempFile: File, destination: File): Pair<String,
 /** The byte count actually on disk, which is what a resume will continue from. */
 private fun currentPartialBytes(tempFile: File, fallback: Long): Long =
     runCatching { tempFile.takeIf { it.exists() }?.length() }.getOrNull() ?: fallback
+
+private fun HttpResponse<*>.contentRange(): String? = headers().firstValue("Content-Range").orElse(null)
