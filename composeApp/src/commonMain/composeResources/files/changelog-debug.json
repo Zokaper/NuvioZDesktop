@@ -225,6 +225,10 @@
     {
       "build": 138,
       "text": "Watch Together: guests no longer open a shorter source at its end; party alignment waits for the local duration. Social reports connection failures accurately and retries automatically when a temporary outage ends."
+    },
+    {
+      "build": 140,
+      "text": "Your preferred audio language applies and one click switches it; when a source dies, the next one keeps your place and stays on the episode you're watching; the window no longer opens as a tiny sliver."
     }
   ]
 }
