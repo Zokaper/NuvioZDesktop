@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -88,10 +89,17 @@ private val SocialAwayColor = Color(0xFFE6B341)
  * reads as *a* picture, and the same title always gets the same one.
  */
 @Composable
-internal fun SocialArtwork(urls: List<String?>, seed: String, modifier: Modifier = Modifier) {
+internal fun SocialArtwork(
+    urls: List<String?>,
+    seed: String,
+    modifier: Modifier = Modifier,
+    /** The picture is what it is going to be: loaded, or the drawn fallback with nothing left to try. */
+    onSettled: (() -> Unit)? = null,
+) {
     val candidates = remember(urls) { urls.filterNotNull().filter(String::isNotBlank).distinct() }
     var failed by remember(candidates) { mutableStateOf(0) }
     val model = candidates.getOrNull(failed)
+    if (onSettled != null && model == null) LaunchedEffect(candidates) { onSettled() }
     Box(modifier) {
         SocialArtworkFallback(seed, Modifier.matchParentSize())
         if (model != null) {
@@ -100,6 +108,7 @@ internal fun SocialArtwork(urls: List<String?>, seed: String, modifier: Modifier
                 contentDescription = null,
                 modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop,
+                onSuccess = onSettled?.let { settled -> { _ -> settled() } },
                 onError = { failed += 1 },
             )
         }

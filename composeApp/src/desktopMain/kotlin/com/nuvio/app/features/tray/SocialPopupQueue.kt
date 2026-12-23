@@ -9,15 +9,21 @@ import com.nuvio.app.features.social.SocialPopup
  * - At most [maxVisible] at once, oldest on top. A burst beyond that **waits** and takes the next free
  *   slot. Until 2026-10-18 a fourth pop-up pushed the oldest off screen, and since the ledger had already
  *   marked it seen it was never shown again.
+ * - A card's time starts when it is **seen** ([shown]), not when it is offered. Until 2026-12-23 it ran from
+ *   the offer, so whatever the window cost to put up came out of the card's time: on a cold start a card
+ *   meant for 7 s was measured on screen for 1.6 s. One that is never reported seen still goes, after
+ *   [unseenGraceMs] more, so a window that failed to paint cannot hold a slot for ever.
  * - While the pointer is over the stack nothing goes ([hold]). On [release] every card gets the time it had
- *   left, and at least [afterHoverMs], so moving away is not met by everything vanishing at once.
+ *   left, and at least [afterHoverMs], so moving away is not met by everything vanishing at once. An empty
+ *   stack is never held: the pointer that dismissed the last card is not holding the next one.
  */
 internal class SocialPopupQueue(
     private val maxVisible: Int = 3,
-    private val visibleMs: Long = 7_000L,
-    private val afterHoverMs: Long = 3_000L,
+    private val visibleMs: Long = 4_760L,
+    private val afterHoverMs: Long = 1_000L,
+    private val unseenGraceMs: Long = 6_000L,
 ) {
-    private class Shown(val popup: SocialPopup, var dueAtMs: Long?, var remainingMs: Long)
+    private class Shown(val popup: SocialPopup, val sinceMs: Long, var dueAtMs: Long?, var remainingMs: Long, var seen: Boolean = false)
 
     private val shown = mutableListOf<Shown>()
     private val waiting = ArrayDeque<SocialPopup>()
@@ -36,14 +42,27 @@ internal class SocialPopupQueue(
         promote(nowMs)
     }
 
+    /**
+     * The card is on screen from now: its time starts. Returns how long it took to get there, or null when
+     * it is gone or was already reported.
+     */
+    fun shown(key: String, nowMs: Long): Long? {
+        val card = shown.firstOrNull { it.popup.key == key && !it.seen } ?: return null
+        card.seen = true
+        card.remainingMs = visibleMs
+        card.dueAtMs = if (isHeld) null else nowMs + visibleMs
+        return nowMs - card.sinceMs
+    }
+
     fun dismiss(key: String, nowMs: Long) {
         shown.removeAll { it.popup.key == key }
         waiting.removeAll { it.key == key }
         promote(nowMs)
+        if (shown.isEmpty()) isHeld = false
     }
 
     fun hold(nowMs: Long) {
-        if (isHeld) return
+        if (isHeld || shown.isEmpty()) return
         isHeld = true
         shown.forEach { card ->
             card.remainingMs = ((card.dueAtMs ?: nowMs) - nowMs).coerceAtLeast(0L)
@@ -78,7 +97,8 @@ internal class SocialPopupQueue(
     private fun promote(nowMs: Long) {
         while (shown.size < maxVisible && waiting.isNotEmpty()) {
             val popup = waiting.removeFirst()
-            shown += Shown(popup, dueAtMs = if (isHeld) null else nowMs + visibleMs, remainingMs = visibleMs)
+            val untilUnseen = unseenGraceMs + visibleMs
+            shown += Shown(popup, sinceMs = nowMs, dueAtMs = if (isHeld) null else nowMs + untilUnseen, remainingMs = untilUnseen)
         }
     }
 }

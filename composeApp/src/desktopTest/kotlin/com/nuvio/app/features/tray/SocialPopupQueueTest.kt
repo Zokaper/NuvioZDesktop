@@ -28,11 +28,13 @@ class SocialPopupQueueTest {
     @Test fun aBurstStacksThreeAndTheRestWaitInsteadOfPushingTheOldestOff() {
         val queue = SocialPopupQueue(maxVisible = 3, visibleMs = 7_000)
         listOf("a", "b", "c", "d", "e").forEach { queue.offer(popup(it), nowMs = 0) }
+        listOf("a", "b", "c").forEach { queue.shown(it, nowMs = 0) }
         assertEquals(listOf("a", "b", "c"), queue.keys())
         assertEquals(2, queue.waitingCount)
         // The oldest goes on its own time and the next waiting one takes the slot, with a full turn.
         queue.dismiss("a", nowMs = 1_000)
         assertEquals(listOf("b", "c", "d"), queue.keys())
+        assertEquals(0L, queue.shown("d", nowMs = 1_000))
         assertTrue(queue.expire(nowMs = 7_000))
         assertEquals(listOf("d", "e"), queue.keys())
         assertEquals(8_000L, queue.nextDueAtMs())
@@ -49,7 +51,9 @@ class SocialPopupQueueTest {
     @Test fun hoverHoldsEverythingAndGivesTimeBackOnRelease() {
         val queue = SocialPopupQueue(visibleMs = 7_000, afterHoverMs = 3_000)
         queue.offer(popup("a"), nowMs = 0)
+        queue.shown("a", nowMs = 0)
         queue.offer(popup("b"), nowMs = 5_000)
+        queue.shown("b", nowMs = 5_000)
         queue.hold(nowMs = 6_500)
         assertNull(queue.nextDueAtMs())
         assertFalse(queue.expire(nowMs = 60_000), "nothing goes while the pointer is over the stack")
@@ -64,11 +68,53 @@ class SocialPopupQueueTest {
 
     @Test fun aCardThatArrivesDuringAHoverWaitsForTheRelease() {
         val queue = SocialPopupQueue(visibleMs = 7_000, afterHoverMs = 3_000)
+        queue.offer(popup("up"), nowMs = 0)
+        queue.shown("up", nowMs = 0)
         queue.hold(nowMs = 0)
         queue.offer(popup("a"), nowMs = 100)
-        assertEquals(listOf("a"), queue.keys())
+        queue.shown("a", nowMs = 200)
+        assertEquals(listOf("up", "a"), queue.keys())
         assertNull(queue.nextDueAtMs())
         queue.release(nowMs = 10_000)
         assertEquals(17_000L, queue.nextDueAtMs())
+    }
+
+    @Test fun aCardsTimeRunsFromWhenItIsSeenNotFromWhenItWasOffered() {
+        val queue = SocialPopupQueue(visibleMs = 5_000, unseenGraceMs = 6_000)
+        queue.offer(popup("a"), nowMs = 0)
+        // A cold start: six seconds before the window painted. It still gets all of its five.
+        assertEquals(6_000L, queue.shown("a", nowMs = 6_000))
+        assertEquals(11_000L, queue.nextDueAtMs())
+        assertNull(queue.shown("a", nowMs = 8_000), "reported once; a second report must not extend it")
+        assertEquals(11_000L, queue.nextDueAtMs())
+        assertTrue(queue.expire(nowMs = 11_000))
+        assertNull(queue.shown("a", nowMs = 11_001), "gone")
+    }
+
+    @Test fun aCardThatIsNeverSeenStillGivesUpItsSlot() {
+        val queue = SocialPopupQueue(maxVisible = 1, visibleMs = 5_000, unseenGraceMs = 6_000)
+        queue.offer(popup("a"), nowMs = 0)
+        queue.offer(popup("b"), nowMs = 0)
+        assertFalse(queue.expire(nowMs = 10_999))
+        assertTrue(queue.expire(nowMs = 11_000))
+        assertEquals(listOf("b"), queue.keys())
+    }
+
+    @Test fun thePointerThatDismissedTheLastCardDoesNotHoldTheNextOne() {
+        val queue = SocialPopupQueue(visibleMs = 5_000)
+        queue.offer(popup("a"), nowMs = 0)
+        queue.shown("a", nowMs = 0)
+        queue.hold(nowMs = 1_000)
+        queue.dismiss("a", nowMs = 1_500)
+        assertFalse(queue.isHeld)
+        queue.offer(popup("b"), nowMs = 60_000)
+        queue.shown("b", nowMs = 60_000)
+        assertEquals(65_000L, queue.nextDueAtMs())
+    }
+
+    @Test fun nothingIsHeldWhileNothingIsUp() {
+        val queue = SocialPopupQueue()
+        queue.hold(nowMs = 0)
+        assertFalse(queue.isHeld)
     }
 }
