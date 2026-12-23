@@ -229,6 +229,10 @@
     {
       "build": 140,
       "text": "Your preferred audio language applies and one click switches it; when a source dies, the next one keeps your place and stays on the episode you're watching; the window no longer opens as a tiny sliver."
+    },
+    {
+      "build": 141,
+      "text": "If your internet drops, playback waits and carries on from the same spot instead of using up your sources; Instant and Streamlined skip releases of a different show; sign-in says what went wrong."
     }
   ]
 }

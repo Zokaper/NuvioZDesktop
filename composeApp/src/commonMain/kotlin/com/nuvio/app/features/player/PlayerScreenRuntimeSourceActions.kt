@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.playback.FailoverResume
 import com.nuvio.app.isDesktop
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
@@ -889,6 +890,7 @@ private fun PlayerScreenRuntime.startNextEpisodeResolution(
         settings = playerSettingsUiState,
         currentStreamBingeGroup = currentStreamBingeGroup,
         onFallbacksChanged = { pendingFallbacks = it },
+        showTitle = title,
         isRequestCurrent = ::isCurrent,
         shouldCountDownBeforePlayback = {
             isCurrent() && nextEpisodeTransition.shouldCountDown()
@@ -963,6 +965,9 @@ internal fun PlayerScreenRuntime.tryNextEpisodeFallback(): Boolean {
     if (episode == null) {
         episodeSourceChain = null
         return false
+    }
+    if (firstFrameReached && lastPlayedPositionMs >= FailoverResume.MEANINGFUL_PROGRESS_MS) {
+        fallbackResume = episode.id to lastPlayedPositionMs - FailoverResume.REWIND_MS
     }
     // Kept once spent, so the last backup is still watched rather than left to spin.
     episodeSourceChain = EpisodeSourceChain(episode.id, nextEpisodeFallbacks.drop(1))
@@ -1045,7 +1050,7 @@ private fun PlayerScreenRuntime.openEpisodeQualitySheet(episode: MetaVideo) {
  */
 internal fun PlayerScreenRuntime.resolveEpisodeQualityChoice(index: Int): StreamItem? {
     val episode = episodeStreamsPanelState.selectedEpisode ?: return null
-    val context = streamlinedEpisodeSelectionContext(playerSettingsUiState, episode)
+    val context = streamlinedEpisodeSelectionContext(playerSettingsUiState, episode, showTitle = title)
     val choice = episodeQualityChoices(episodeStreamsRepoState, context).getOrNull(index) ?: return null
     return when (val pick = decideEpisodeQualityPick(choice, context)) {
         is EpisodeQualityPick.Play -> {
@@ -1170,6 +1175,10 @@ private suspend fun PlayerScreenRuntime.newerServerResumeMs(stream: StreamItem, 
     ServerPlayback.newerResumePositionMs(stream.playableDirectUrl, episodeProgress(episode.id, episode)?.lastUpdatedEpochMs)
 
 private fun PlayerScreenRuntime.resolveEpisodeResume(epVideoId: String, episode: MetaVideo): EpisodeResume {
+    fallbackResume?.let { (videoId, positionMs) ->
+        fallbackResume = null
+        if (videoId == epVideoId) return EpisodeResume(positionMs = positionMs, fraction = null)
+    }
     val epEntry = episodeProgress(epVideoId, episode)?.takeIf { !it.isCompleted }
     val epResumeFraction = epEntry?.progressPercent
         ?.takeIf { it > 0f }

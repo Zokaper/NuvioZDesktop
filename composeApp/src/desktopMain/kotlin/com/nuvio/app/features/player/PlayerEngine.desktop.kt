@@ -40,7 +40,6 @@ import com.nuvio.app.features.player.desktop.DesktopHostOs
 import com.nuvio.app.features.player.desktop.DesktopPlayerPictureInPicture
 import com.nuvio.app.features.player.desktop.NativePlayerController
 import com.nuvio.app.features.player.desktop.NativePlayerHost
-import com.nuvio.app.features.player.desktop.PrematureEndOfStreamGuard
 import com.nuvio.app.features.player.desktop.desktopFullscreenChanges
 import com.nuvio.app.features.tray.DesktopSocialPopups
 import co.touchlab.kermit.Logger
@@ -302,7 +301,7 @@ private fun NativePlayerSurface(
                             "duration=${decision.durationMs}ms recoveries exhausted " +
                             "attempts=${decision.attempts}; failing source"
                     }
-                    latestOnError.value("The stream stopped unexpectedly. The connection to the source was lost.")
+                    latestOnError.value(PrematureEndOfStreamGuard.FAILURE_MESSAGE)
                     PrematureEndOfStreamGuard.masked(rawSnapshot)
                 }
             }

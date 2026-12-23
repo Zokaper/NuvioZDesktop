@@ -1,6 +1,4 @@
-package com.nuvio.app.features.player.desktop
-
-import com.nuvio.app.features.player.PlayerPlaybackSnapshot
+package com.nuvio.app.features.player
 
 /**
  * Tells a real end of file from a stream that stopped delivering bytes.
@@ -67,6 +65,8 @@ internal class PrematureEndOfStreamGuard(
                 // fresh budget instead of inheriting this one.
                 recoveries = 0
             }
+            // Opened again after it was given up on, so another end is a new failure to report.
+            if (snapshot.isPlaying) failed = false
             return Decision.Pass
         }
 
@@ -112,6 +112,7 @@ internal class PrematureEndOfStreamGuard(
 
     companion object {
         const val COMPLETION_FRACTION = 0.90
+        const val FAILURE_MESSAGE = "The stream stopped unexpectedly. The connection to the source was lost."
         const val MAX_RECOVERIES = 2
         const val RECOVERY_TIMEOUT_MS = 10_000L
         const val PROGRESS_RESET_MS = 30_000L

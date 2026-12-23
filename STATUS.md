@@ -30,6 +30,23 @@ needs a file whose default track is not already English. The recovery fixes were
   profile 1. It now waits until a profile is open. Its playback and UI checks still cannot run: nothing in the app sets
   `SelfTestHooks.navigate`, `popBackStack` or `currentRoute`.
 
+**Second round, same day (debug 120 / desktop 141):**
+
+- **A lost connection is waited out** (`PlayerConnectionHold`). Before an error, a dead start or a six-second stall is
+  blamed on a source, the app asks whether anything is reachable. If not it says "You're offline", waits, and reopens
+  the same source at the same spot. Debrid link preparation waits too. Home servers and downloads are exempt.
+- **Wrong shows** (`ReleaseTitleIdentity`): on the real Baki list 133 of 253 results are removed and all 133 are other
+  shows. Next episodes had no identity check at all; now they have the same one.
+- **Backups below the chosen quality.** A row with one release had no backup. The rows under it now follow, never above.
+- **Dolby Vision-only web files** are left out of automatic picks on Android devices with no Dolby Vision decoder. They
+  play in green and purple there. A manual pick still can. macOS and Linux use mpv's older renderer and may have the same
+  fault; not checked.
+- `PrematureEndOfStreamGuard` is shared, so a dropped stream no longer counts as a finished episode on phones.
+- Sign-in names the problem: wrong email or password, unconfirmed email, too many tries, server trouble, offline.
+
+Desktop `quick` set: 3,886 tests, 2 failures from a renamed parameter in `PlayerSnapshotRoutingTest`, fixed and rerun green.
+None of this round has been tried in the desktop app yet; the connection and wrong-show parts were checked on Android.
+
 **Test runs are shorter now.** `scripts/run-desktop-tests-split.sh` runs `quick` (no screenshot harnesses, no
 download E2E); `--full` is for releases.
 

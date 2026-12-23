@@ -10,6 +10,8 @@ internal actual val isIos: Boolean = false
 internal actual val isDesktop: Boolean = true
 internal actual val isWindows: Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("win")
 
+internal actual val showsDolbyVisionOnly: Boolean = true
+
 actual fun platformDisplayMaxHeight(): Int? = runCatching {
     if (java.awt.GraphicsEnvironment.isHeadless()) return null
     java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()

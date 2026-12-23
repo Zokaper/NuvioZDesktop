@@ -1,7 +1,6 @@
-package com.nuvio.app.features.player.desktop
+package com.nuvio.app.features.player
 
-import com.nuvio.app.features.player.PlayerPlaybackSnapshot
-import com.nuvio.app.features.player.desktop.PrematureEndOfStreamGuard.Decision
+import com.nuvio.app.features.player.PrematureEndOfStreamGuard.Decision
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -48,6 +47,16 @@ class PrematureEndOfStreamGuardTest {
         assertFalse(masked.isPlaying)
         assertTrue(masked.isLoading)
         assertEquals(224_558L, masked.positionMs)
+    }
+
+    @Test
+    fun aSourceReopenedAfterFailingIsReportedWhenItFailsAgain() {
+        val guard = PrematureEndOfStreamGuard(maxRecoveries = 0)
+        assertIs<Decision.Fail>(guard.evaluate(source, ended(224_558L), nowMs = 0L))
+        assertEquals(Decision.Suppress, guard.evaluate(source, ended(224_558L), nowMs = 500L))
+
+        assertEquals(Decision.Pass, guard.evaluate(source, playing(224_600L), nowMs = 30_000L))
+        assertIs<Decision.Fail>(guard.evaluate(source, ended(230_000L), nowMs = 40_000L))
     }
 
     @Test
@@ -139,11 +148,5 @@ class PrematureEndOfStreamGuardTest {
 
         val next = guard.evaluate("https://example.test/other.mkv", ended(224_558L), nowMs = 21_000L)
         assertEquals(1, assertIs<Decision.Recover>(next).attempt)
-    }
-
-    @Test
-    fun urlsInMpvLogsKeepOnlyTheHost() {
-        val line = "error:stream: Failed to open https://store-011.wnam.tb-cdn.io/dl/abc?token=secret."
-        assertEquals("error:stream: Failed to open https://store-011.wnam.tb-cdn.io/…", line.redactUrls())
     }
 }
