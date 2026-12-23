@@ -233,6 +233,10 @@
     {
       "build": 141,
       "text": "If your internet drops, playback waits and carries on from the same spot instead of using up your sources; Instant and Streamlined skip releases of a different show; sign-in says what went wrong."
+    },
+    {
+      "build": 142,
+      "text": "Instant no longer waits for a speed test before every video when your connection is already known to be fast enough."
     }
   ]
 }

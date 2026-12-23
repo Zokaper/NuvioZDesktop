@@ -2,6 +2,11 @@ Last updated: 2026-12-23
 
 ## Unhappy paths, restarted (2026-12-23, unreleased)
 
+**Desktop debug 142 (2026-12-23):** shared changes from mobile debug 122. Instant skips a speed test whose answer cannot
+change the pick (`NetworkStrengthProbe.waitForSources`, `isAlreadyDecided`), and `ReleaseTags` compiles no patterns per call.
+Phones no longer build the controls page's lists. Desktop still rebuilds them on every position report; not measured here,
+and worth remembering between reports. Automated tests only; not tried in the app.
+
 Plan: `Nuvio Z/PLAN-unhappy-paths-2.md`. Branch `claude/unhappy-paths-2` here (from `Dev`, 0.1.31-alpha-z4)
 and in nuvio-z (from `main`, 0.6.2-z5). The November `claude/unhappy-paths` and the Rhodes server branches
 are parked; do not merge them. Stage 0 is in:
