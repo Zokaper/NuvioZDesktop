@@ -22,6 +22,11 @@ back from the tray asks for the foreground once it opens. Pop-ups missed over fu
 
 ## Unhappy paths, restarted (2026-12-23, unreleased)
 
+**Desktop debug 145 (2026-12-24):** the fixes from mobile debug 125, listed in mobile `STATUS.md`. Desktop only: a settings file that
+could not be read counted as empty, and the next change replaced it, the downloads list included. `DesktopStorage` waits up to two seconds,
+never writes over a file it has not read, and keeps a `.blocked` or `.damaged` copy. Signing out deletes those copies.
+Debug 144 was never published: GitHub had no Mac for it.
+
 **Desktop debug 144 (2026-12-24):** first debug build with the data-loss fixes and the tray and pop-up work. Shared with mobile 124: a next
 episode whose backups are all spent says none would play, and "Try again" gives up again if the source is still dead.
 
