@@ -69,6 +69,7 @@ class NativePlayerControlsJsonTest {
                         visible = true,
                         kind = "WaitingForBuffering",
                         text = "Waiting for Ahmed \"A\" to buffer",
+                        detail = "Playback carries on by itself",
                         tone = "waiting",
                         action = "wtDontWait",
                         actionLabel = "Don't wait",
@@ -81,6 +82,7 @@ class NativePlayerControlsJsonTest {
         val status = payload.getValue("partyStatus").jsonObject
         assertEquals(true, status.getValue("visible").jsonPrimitive.boolean)
         assertEquals("Waiting for Ahmed \"A\" to buffer", status.getValue("text").jsonPrimitive.content)
+        assertEquals("Playback carries on by itself", status.getValue("detail").jsonPrimitive.content)
         assertEquals("waiting", status.getValue("tone").jsonPrimitive.content)
         assertEquals("wtDontWait", status.getValue("action").jsonPrimitive.content)
         assertEquals("", status.getValue("secondaryAction").jsonPrimitive.content)
