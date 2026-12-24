@@ -1,5 +1,7 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.controller.audio.ControllerSoundSettings
+import com.nuvio.app.isWindows
 import nuvio.composeapp.generated.resources.compose_settings_page_subtitles
 import nuvio.composeapp.generated.resources.settings_social_description
 import nuvio.composeapp.generated.resources.settings_social_title
@@ -353,7 +355,6 @@ internal fun settingsSearchEntries(
         icon = Icons.Rounded.Info,
     )
     val appLicense = appLicenseItem()
-    val playbackLicense = platformLicenseItem()
     listOf(
         PlaybackSearchRow("nuvio-license", stringResource(appLicense.titleRes), stringResource(appLicense.licenseRes)),
         PlaybackSearchRow("tmdb-attribution", stringResource(Res.string.settings_licenses_attributions_tmdb_title), stringResource(Res.string.settings_licenses_attributions_tmdb_body)),
@@ -364,11 +365,14 @@ internal fun settingsSearchEntries(
         PlaybackSearchRow("mdblist-attribution", stringResource(Res.string.settings_licenses_attributions_mdblist_title), stringResource(Res.string.settings_licenses_attributions_mdblist_body)),
         PlaybackSearchRow("introdb-attribution", stringResource(Res.string.settings_licenses_attributions_introdb_title), stringResource(Res.string.settings_licenses_attributions_introdb_body)),
         PlaybackSearchRow("imdb-datasets", stringResource(Res.string.settings_licenses_attributions_imdb_title), stringResource(Res.string.settings_licenses_attributions_imdb_body)),
-        PlaybackSearchRow(
-            "player-license",
-            stringResource(playbackLicense.titleRes),
-            stringResource(playbackLicense.licenseRes),
-        ),
+    ).plus(
+        platformLicenseItems().mapIndexed { index, license ->
+            PlaybackSearchRow(
+                if (index == 0) "player-license" else "player-license-$index",
+                stringResource(license.titleRes),
+                stringResource(license.licenseRes),
+            )
+        },
     ).forEach { row ->
         addRow(
             page = SettingsPage.LicensesAttributions,
@@ -496,6 +500,52 @@ internal fun settingsSearchEntries(
             description = stringResource(Res.string.settings_advanced_opengl_renderer_description),
             pageLabel = advancedPage,
             section = stringResource(Res.string.settings_advanced_section_windows_graphics),
+            category = advancedCategory,
+            icon = Icons.Rounded.Tune,
+        )
+    }
+    if (ControllerSoundSettings.isSupported) {
+        if (isDesktop) {
+            addRow(
+                page = SettingsPage.Advanced,
+                key = "controller-input",
+                title = stringResource(Res.string.settings_advanced_controller_input),
+                description = stringResource(Res.string.settings_advanced_controller_input_description),
+                pageLabel = advancedPage,
+                section = stringResource(Res.string.settings_advanced_section_controller),
+                category = advancedCategory,
+                icon = Icons.Rounded.Tune,
+            )
+        }
+        addRow(
+            page = SettingsPage.Advanced,
+            key = "controller-sounds",
+            title = stringResource(Res.string.settings_advanced_controller_sounds),
+            description = stringResource(Res.string.settings_advanced_controller_sounds_description),
+            pageLabel = advancedPage,
+            section = stringResource(Res.string.settings_advanced_section_controller),
+            category = advancedCategory,
+            icon = Icons.Rounded.Tune,
+        )
+    }
+    if (isWindows) {
+        addRow(
+            page = SettingsPage.Advanced,
+            key = "nvidia-rtx-super-resolution",
+            title = stringResource(Res.string.settings_playback_nvidia_rtx_super_resolution),
+            description = stringResource(Res.string.settings_playback_nvidia_rtx_super_resolution_desc),
+            pageLabel = advancedPage,
+            section = stringResource(Res.string.settings_playback_nvidia_rtx_video_section),
+            category = advancedCategory,
+            icon = Icons.Rounded.Tune,
+        )
+        addRow(
+            page = SettingsPage.Advanced,
+            key = "nvidia-rtx-hdr",
+            title = stringResource(Res.string.settings_playback_nvidia_rtx_hdr),
+            description = stringResource(Res.string.settings_playback_nvidia_rtx_hdr_desc),
+            pageLabel = advancedPage,
+            section = stringResource(Res.string.settings_playback_nvidia_rtx_video_section),
             category = advancedCategory,
             icon = Icons.Rounded.Tune,
         )
@@ -754,11 +804,17 @@ internal fun settingsSearchEntries(
                     PlaybackSearchRow(
                         "external-player",
                         stringResource(Res.string.settings_playback_external_player),
-                        stringResource(Res.string.settings_playback_external_player_description_android),
+                        stringResource(
+                            if (isDesktop) {
+                                Res.string.settings_playback_external_player_description_desktop
+                            } else {
+                                Res.string.settings_playback_external_player_description_android
+                            },
+                        ),
                     ),
                 )
             }
-            if (externalPlayerSupported && isIos) {
+            if (externalPlayerSupported && (isIos || isDesktop)) {
                 add(
                     PlaybackSearchRow(
                         "external-player-app",
@@ -766,7 +822,15 @@ internal fun settingsSearchEntries(
                     ),
                 )
             }
+            add(
+                PlaybackSearchRow(
+                    "chapters",
+                    stringResource(Res.string.settings_playback_exo_chapters),
+                    stringResource(if (isDesktop) Res.string.settings_playback_chapters_description else Res.string.settings_playback_exo_chapters_description),
+                ),
+            )
             if (!isDesktop) {
+                add(PlaybackSearchRow("remember-brightness", stringResource(Res.string.settings_playback_remember_brightness), stringResource(Res.string.settings_playback_remember_brightness_description)))
                 add(
                     PlaybackSearchRow(
                         "legacy-player-layout",
@@ -819,8 +883,34 @@ internal fun settingsSearchEntries(
                 stringResource(Res.string.settings_playback_subtitle_strip_sdh),
                 stringResource(Res.string.settings_playback_subtitle_strip_sdh_description),
             ),
+            PlaybackSearchRow("audio-sync", stringResource(Res.string.audio_sync_setting_title), stringResource(Res.string.audio_sync_setting_description)),
         ),
     )
+    addPlaybackRows(
+        addRow = ::addRow,
+        pageLabel = subtitlesPage,
+        page = SettingsPage.Subtitles,
+        section = subtitlesRendering,
+        icon = Icons.Rounded.PlayArrow,
+        rows = listOf(
+            PlaybackSearchRow("subtitle-font", stringResource(Res.string.subtitle_font)),
+            PlaybackSearchRow("subtitle-shadow", stringResource(Res.string.subtitle_shadow), stringResource(Res.string.subtitle_shadow_description)),
+            PlaybackSearchRow("subtitle-background-opacity", stringResource(Res.string.subtitle_background_opacity)),
+        ),
+    )
+    if (!isIos) {
+        addPlaybackRows(
+            addRow = ::addRow,
+            pageLabel = playbackPage,
+            section = stringResource(Res.string.settings_playback_page_audio),
+            icon = Icons.Rounded.PlayArrow,
+            rows = listOfNotNull(
+                PlaybackSearchRow("night-mode", stringResource(Res.string.settings_playback_night_mode), stringResource(Res.string.settings_playback_night_mode_description)).takeIf { !isDesktop },
+                PlaybackSearchRow("remember-audio-delay", stringResource(Res.string.settings_playback_remember_audio_delay), stringResource(Res.string.settings_playback_remember_audio_delay_description)),
+                PlaybackSearchRow("downmix", stringResource(Res.string.settings_playback_downmix), stringResource(Res.string.settings_playback_downmix_description)).takeIf { !isDesktop },
+            ),
+        )
+    }
     addPlaybackRows(
         addRow = ::addRow,
         pageLabel = advancedPage,
@@ -860,12 +950,11 @@ internal fun settingsSearchEntries(
             page = SettingsPage.Subtitles,
             section = subtitlesRendering,
             icon = Icons.Rounded.PlayArrow,
-            rows = buildList {
-                add(PlaybackSearchRow("libass", stringResource(Res.string.settings_playback_enable_libass), stringResource(Res.string.settings_playback_enable_libass_description)))
-                if (!isDesktop) {
-                    add(PlaybackSearchRow("libass-render", stringResource(Res.string.settings_playback_render_type)))
-                }
-            },
+            rows = listOfNotNull(
+                PlaybackSearchRow("libass", stringResource(Res.string.settings_playback_enable_libass), stringResource(Res.string.settings_playback_enable_libass_description)),
+                PlaybackSearchRow("libass-render", stringResource(Res.string.settings_playback_render_mode)).takeIf { !isDesktop },
+                PlaybackSearchRow("libass-scale", stringResource(Res.string.settings_playback_render_scale), stringResource(Res.string.settings_playback_render_scale_description)).takeIf { !isDesktop },
+            ),
         )
     }
     addPlaybackRows(
@@ -888,6 +977,7 @@ internal fun settingsSearchEntries(
         icon = Icons.Rounded.PlayArrow,
         rows = listOf(
             PlaybackSearchRow("auto-play-next", stringResource(Res.string.settings_playback_auto_play_next_episode), stringResource(Res.string.settings_playback_auto_play_next_episode_description)),
+            PlaybackSearchRow("still-watching", stringResource(Res.string.settings_playback_still_watching), stringResource(Res.string.settings_playback_still_watching_description)),
             PlaybackSearchRow("prefer-binge", stringResource(Res.string.settings_playback_prefer_binge_group), stringResource(Res.string.settings_playback_prefer_binge_group_description)),
             PlaybackSearchRow("threshold-mode", stringResource(Res.string.settings_playback_threshold_mode)),
             PlaybackSearchRow("threshold-percent", stringResource(Res.string.settings_playback_threshold_percentage), stringResource(Res.string.settings_playback_threshold_percentage_description)),
@@ -1125,14 +1215,6 @@ internal fun settingsSearchEntries(
             description = stringResource(Res.string.settings_notifications_episode_release_alerts_description),
             pageLabel = notificationsPage,
             section = notificationsAlerts,
-            icon = Icons.Rounded.Notifications,
-        )
-        addRow(
-            page = SettingsPage.Notifications,
-            key = "notification-test",
-            title = stringResource(Res.string.settings_notifications_test_title),
-            pageLabel = notificationsPage,
-            section = stringResource(Res.string.settings_notifications_section_test),
             icon = Icons.Rounded.Notifications,
         )
     }

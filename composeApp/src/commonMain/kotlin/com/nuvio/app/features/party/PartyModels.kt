@@ -4,6 +4,8 @@ import com.nuvio.app.features.streams.StreamBadge
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamProxyHeaders
+import com.nuvio.app.features.streams.toStreamClearKeys
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -54,6 +56,8 @@ data class PartyStream(
     @SerialName("binge_group") val bingeGroup: String? = null,
     @SerialName("stream_type") val streamType: String? = null,
     val badges: List<StreamBadge> = emptyList(),
+    // Guests need the host's ClearKey pairs to play the same stream.
+    @SerialName("clear_keys") val clearKeys: String? = null,
 ) {
     fun toStreamItem(): StreamItem = StreamItem(
         name = name,
@@ -68,6 +72,7 @@ data class PartyStream(
             videoSize = videoSize,
             filename = filename,
             proxyHeaders = StreamProxyHeaders(request = headers, response = responseHeaders),
+            clearKeys = clearKeys?.let(::JsonPrimitive).toStreamClearKeys(),
         ),
         badges = badges,
     )
@@ -149,6 +154,31 @@ internal data class PartySnapshot(
     @SerialName("server_time_ms") val serverTimeMs: Long? = null,
     val error: String? = null,
     val ok: Boolean? = null,
+)
+
+@Serializable
+internal data class PartyChatPayload(
+    val id: Long,
+    @SerialName("member_id") val memberId: String,
+    val name: String = "",
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("avatar_color") val avatarColor: String? = null,
+    val body: String,
+    @SerialName("client_id") val clientId: String? = null,
+    @SerialName("sent_at") val sentAt: Long = 0L,
+    val mine: Boolean = false,
+)
+
+@Serializable
+internal data class PartyChatSendResult(
+    val message: PartyChatPayload? = null,
+    val error: String? = null,
+)
+
+@Serializable
+internal data class PartyChatHistory(
+    val messages: List<PartyChatPayload> = emptyList(),
+    val error: String? = null,
 )
 
 enum class PartyError {

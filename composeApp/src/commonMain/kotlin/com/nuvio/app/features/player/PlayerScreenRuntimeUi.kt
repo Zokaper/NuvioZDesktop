@@ -13,10 +13,13 @@ import com.nuvio.app.features.social.OutgoingJoinRequestState
 import com.nuvio.app.features.watchparty.partyPossessive
 import com.nuvio.app.features.watchparty.PartyJoinHandoff
 import com.nuvio.app.features.watchparty.PartyStatusPerson
+import com.nuvio.app.features.player.skip.creditsStartSeconds
+import com.nuvio.app.features.tracking.TrackingScrobbleCoordinator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,9 +28,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.graphics.Color
@@ -49,10 +54,17 @@ import com.nuvio.app.features.watchparty.displayName
 import com.nuvio.app.features.watchparty.ExistingPartyJoinOutcome
 import com.nuvio.app.features.watchparty.existingPartyJoinOutcome
 import com.nuvio.app.features.watchparty.matchesPlayback
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
-import com.nuvio.app.core.i18n.localizedByteUnit
 import com.nuvio.app.core.ui.AppPresenceState
 import com.nuvio.app.core.ui.PresenceSnapshot
 import com.nuvio.app.core.debug.PlaybackDebugSettings
@@ -65,12 +77,13 @@ import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.downloads.SourceFactsExtractor
+import com.nuvio.app.features.details.numberedEpisodesInViewingOrder
 import com.nuvio.app.features.p2p.P2pSettingsRepository
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.Dp
+import com.nuvio.app.core.ui.NuvioStatusModal
+import com.nuvio.app.core.ui.LocalFold
 import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.features.p2p.formatP2pMegabytes
@@ -98,15 +111,19 @@ import com.nuvio.app.features.streams.StreamsRepository
 import com.nuvio.app.features.streams.isSelectableForPlayback
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.watching.application.WatchingState
+import com.nuvio.app.features.autosync.AutoSyncState
+import com.nuvio.app.features.autosync.AutoSyncSyncedSubtitle
 import com.nuvio.app.isDesktop
 import com.nuvio.app.features.player.skip.internalSkipAction
 import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.streams.streamAddonInstanceId
+import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.isIos
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import nuvio.composeapp.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -129,8 +146,14 @@ import com.nuvio.app.features.social.OutgoingJoinOutcome
 
 private val playerControlsLog = Logger.withTag("PlayerControls")
 
+private const val AUDIO_DRM_ERROR_PREFIX = "[audio-drm] "
+
 @Composable
-internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
+internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
+    partyPanelWidth: Dp,
+    partyPanelInset: Dp,
+    dockPartyPanel: Boolean,
+) {
     val runtime = this
     val watchPartyUiState by WatchPartyRepository.uiState.collectAsStateWithLifecycle()
     val watchPartySyncState by WatchPartySync.state.collectAsStateWithLifecycle()
@@ -481,9 +504,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
             sourceAudioUrl = activeSourceAudioUrl,
             sourceHeaders = activeSourceHeaders,
             sourceResponseHeaders = activeSourceResponseHeaders,
+            clearKeys = activeStream?.behaviorHints?.clearKeys,
             externalSubtitles = externalSubtitles,
             streamType = activeStreamType,
             initialPositionMs = partyNativeStartPosition(activeInitialPositionMs, partyGuestOwnsPosition()),
+            // A party guest starts where the party is, never at their own bookmark.
+            initialProgressFraction = activeInitialProgressFraction.takeUnless { partyGuestOwnsPosition() },
             initialPositionRequestKey = initialPositionRequestKey,
         )
     }
@@ -565,7 +591,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
     val playerControlSubtitleSelection = if (isDesktop) {
         buildPlayerControlSubtitleSelection()
     } else {
-        PlayerControlSubtitleSelection(emptyList(), emptyList(), selectedLanguageKey = "", selectedOptionId = "")
+        PlayerControlSubtitleSelection(emptyList(), emptyList(), selectedLanguageKey = "", selectedOptionId = "", syncState = "", syncStateLabel = "")
     }
     val playerControlAutoSyncCues = if (isDesktop) buildPlayerControlSubtitleCueItems() else emptyList()
     val themeColors = MaterialTheme.nuvio.colors
@@ -603,7 +629,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         initialLoadCompleted && !pausedOverlayVisible && !skipIntervalDismissed
     }
     val nativeSkipAction = nativeSkipInterval?.internalSkipAction(skipIntervals, playbackSnapshot.durationMs)
-    val nextEpisodeForControls = nextEpisodeInfo.takeIf { isSeries && showNextEpisodeCard }
+    val nextEpisodeForControls = nextEpisodeInfo.takeIf {
+        isSeries && (showNextEpisodeCard || stillWatchingCountdown != null)
+    }
     val startingEpisode = nextEpisodeTransition
         .takeIf { it.phase == PlayerNextEpisodePhase.STARTING }
         ?.targetVideoId
@@ -648,6 +676,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
     }
     val nextEpisodeStatus = when {
         nextEpisodeForControls == null -> ""
+        stillWatchingCountdown != null ->
+            stringResource(Res.string.player_still_watching_countdown, stillWatchingCountdown ?: 0)
         !nextEpisodeForControls.hasAired && !nextEpisodeForControls.unairedMessage.isNullOrBlank() ->
             nextEpisodeForControls.unairedMessage.orEmpty()
         nextEpisodeTransition.phase == PlayerNextEpisodePhase.RESOLVING ->
@@ -671,12 +701,60 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
     val partyControls = if (isDesktop && com.nuvio.app.core.build.UPSTREAM_PARTY_UI_ENABLED) rememberPartyControlsState() else PlayerControlPartyState()
     val problem = if (isDesktop) rememberPlaybackProblem() else null
     val problemText = problem?.let { playbackProblemText(it, activeEpisodeCode()) }
+    val playerBadges = if (isDesktop) rememberPlayerBadges() else emptyList()
+    val installedSubtitleFonts = remember(showSubtitleModal, subtitleFontsRevision) { if (isDesktop) SubtitleFonts.installed() else emptyList() }
+    if (isDesktop) {
+        val importSubtitleFont = rememberSubtitleFontImporter { result ->
+            subtitleFontImportFailed = result.isFailure
+            result.getOrNull()?.let {
+                subtitleFontsRevision++
+                updateActiveSubtitleStyle { style -> style.copy(appearance = style.appearance.copy(fontId = it.id)) }
+            }
+        }
+        LaunchedEffect(subtitleFontImportToken) {
+            if (subtitleFontImportToken > 0) importSubtitleFont()
+        }
+    }
+    val subtitleFontItems = BuiltInSubtitleFonts.map {
+        PlayerControlSubtitleFont(it, subtitleFontLabel(it, installedSubtitleFonts))
+    } + installedSubtitleFonts.map { PlayerControlSubtitleFont(it.id, it.name) }
+    val streamInfoSections = if (isDesktop) {
+        rememberStreamInfoSections(
+            addonName = activeProviderName,
+            addonLogo = activeAddonLogo,
+            streamName = activeStreamTitle,
+            streamDescription = activeStreamSubtitle,
+            playbackEngine = playerController?.playbackEngine,
+            serverPlayback = serverPlaybackSummary(),
+            mediaInfo = streamMediaInfo,
+            audioTrack = audioTracks.firstOrNull { it.index == selectedAudioIndex },
+            subtitleTrack = subtitleTracks.firstOrNull { it.index == selectedSubtitleIndex }.takeIf { !useCustomSubtitles },
+            addonSubtitle = selectedAddonSubtitle.takeIf { useCustomSubtitles },
+        )
+    } else emptyList()
+    val controlChapters = chapters.mapIndexed { index, chapter ->
+        PlayerControlChapter(
+            startMs = chapter.startMs,
+            title = chapter.title ?: stringResource(Res.string.compose_player_chapter_number, index + 1),
+        )
+    }
     val playerControlsState = PlayerControlsState(
+        chapters = controlChapters,
+        chapterTitleEnabled = playerSettingsUiState.chapterTitleEnabled,
+        chaptersLabel = stringResource(Res.string.compose_player_chapters),
+        chaptersPanelTitle = stringResource(Res.string.compose_player_panel_chapters, chapters.size),
+        chapterRemainingTemplate = stringResource(Res.string.compose_player_chapter_remaining, "{time}"),
+        autoSyncedLabel = stringResource(Res.string.autosync_label_synced),
+        subtitleSyncState = playerControlSubtitleSelection.syncState,
+        subtitleSyncStateLabel = playerControlSubtitleSelection.syncStateLabel,
+        subtitleSyncStatusTitle = stringResource(Res.string.autosync_status_title),
+        streamInfoLabel = stringResource(Res.string.cd_stream_info),
+        streamInfoSections = streamInfoSections,
         title = title,
         episodeText = episodeText,
         streamTitle = activeStreamTitle,
         providerName = activeProviderName,
-        pauseOverlayEnabled = playerSettingsUiState.pauseOverlayEnabled,
+        pauseOverlayEnabled = playerSettingsUiState.pauseOverlayEnabled && stillWatchingCountdown == null,
         pauseOverlayWatchingLabel = stringResource(Res.string.compose_player_youre_watching),
         pauseOverlayLogo = logo,
         pauseOverlayEpisodeInfo = if (seasonNumber != null && episodeNumber != null) {
@@ -700,6 +778,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         pauseLabel = stringResource(Res.string.compose_action_pause),
         closeLabel = stringResource(Res.string.compose_player_close),
         mutedLabel = stringResource(Res.string.compose_player_muted),
+        muteLabel = stringResource(Res.string.compose_player_mute),
+        unmuteLabel = stringResource(Res.string.compose_player_unmute),
+        showRemainingTimeLabel = stringResource(Res.string.compose_player_show_remaining_time),
+        showElapsedTimeLabel = stringResource(Res.string.compose_player_show_elapsed_time),
         volumeLevelLabelFormat = stringResource(Res.string.compose_player_volume_level, "%s"),
         lockLabel = stringResource(Res.string.compose_player_lock_controls),
         unlockLabel = stringResource(Res.string.compose_player_unlock_controls),
@@ -748,7 +830,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         p2pConsentBody = stringResource(Res.string.p2p_consent_body),
         p2pConsentEnableLabel = stringResource(Res.string.p2p_consent_enable),
         p2pConsentCancelLabel = stringResource(Res.string.p2p_consent_cancel),
-        speedPanelTitle = stringResource(Res.string.compose_player_playback_speed),
+        speedPanelTitle = stringResource(Res.string.compose_player_speed),
         audioTracksPanelTitle = stringResource(Res.string.compose_player_audio_tracks),
         noAudioTracksLabel = stringResource(Res.string.compose_player_no_audio_tracks_available),
         subtitlesPanelTitle = stringResource(Res.string.compose_player_subtitles),
@@ -756,10 +838,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         subtitleBuiltInTabLabel = stringResource(Res.string.compose_player_built_in),
         subtitleAddonsTabLabel = stringResource(Res.string.addon_title),
         subtitleStyleTabLabel = stringResource(Res.string.compose_player_style),
-        customSubtitleStyleLabel = stringResource(Res.string.compose_player_use_custom_styling),
+        customSubtitleStyleLabel = stringResource(Res.string.subtitle_customize_ass),
         forcedLabel = stringResource(Res.string.settings_playback_option_forced),
         noneLabel = stringResource(Res.string.compose_player_none),
-        fetchSubtitlesLabel = stringResource(Res.string.compose_player_fetch_subtitles),
+        noSubtitlesLabel = stringResource(Res.string.compose_player_no_subtitles_found),
         subtitleDelayLabel = stringResource(Res.string.compose_player_subtitle_delay),
         resetLabel = stringResource(Res.string.compose_player_reset),
         autoSyncLabel = stringResource(Res.string.compose_player_auto_sync),
@@ -774,8 +856,21 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         colorLabel = stringResource(Res.string.compose_player_color),
         textOpacityLabel = stringResource(Res.string.compose_player_text_opacity),
         outlineColorLabel = stringResource(Res.string.compose_player_outline_color),
+        fontLabel = stringResource(Res.string.subtitle_font),
+        backgroundColorLabel = stringResource(Res.string.settings_playback_subtitle_background_color),
+        backgroundOpacityLabel = stringResource(Res.string.subtitle_background_opacity),
+        fontImportLabel = stringResource(Res.string.subtitle_font_import),
+        fontImportHint = stringResource(Res.string.subtitle_font_import_hint),
+        fontImportError = stringResource(Res.string.subtitle_font_import_error),
+        doneLabel = stringResource(Res.string.action_done),
+        fontRemoveLabel = stringResource(Res.string.subtitle_font_remove, "{name}"),
+        subtitleFontImportFailed = subtitleFontImportFailed,
+        shadowLabel = stringResource(Res.string.subtitle_shadow),
+        shadowOpacityLabel = stringResource(Res.string.subtitle_shadow_opacity),
+        shadowSizeLabel = stringResource(Res.string.subtitle_shadow_size),
+        subtitleFonts = if (isDesktop) subtitleFontItems else emptyList(),
         noSubtitleLinesFoundLabel = stringResource(Res.string.compose_player_no_subtitle_lines_found),
-        resetDefaultsLabel = stringResource(Res.string.compose_player_reset_defaults),
+        resetDefaultsLabel = stringResource(Res.string.subtitle_reset_appearance),
         onLabel = stringResource(Res.string.compose_action_on),
         offLabel = stringResource(Res.string.compose_action_off),
         themeAccentColor = themeColors.accent.toCssColorString(),
@@ -831,7 +926,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         // Hidden for a guest: the host advances the party's episode, and a control that is
         // refused when pressed is worse than one that is not offered.
         showNextEpisode = nextEpisodeInfo?.hasAired == true && ownsNextEpisode,
-        showExternalPlayer = args.onOpenInExternalPlayer != null,
+        showExternalPlayer = if (isDesktop) canOpenExternalPlayer() else args.onOpenInExternalPlayer != null,
         durationMs = playbackSnapshot.durationMs,
         positionMs = displayedPositionMs,
         bufferedPositionMs = playbackSnapshot.bufferedPositionMs.coerceAtLeast(0L),
@@ -862,8 +957,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         isLoadingAddonSubtitles = isLoadingAddonSubtitles,
         selectedAddonSubtitleId = selectedAddonSubtitleId.orEmpty(),
         useCustomSubtitles = useCustomSubtitles,
-        customSubtitleStylingEnabled = !playerSettingsUiState.useLibass,
-        subtitleStyle = subtitleStyle,
+        showCustomSubtitleStyleToggle = isAssSubtitleStyleActive && playerController?.supportsAssStyleCustomization == true,
+        customSubtitleStylingEnabled = activeSubtitleStyle.appearance.customizeAss,
+        subtitleStyle = activeSubtitleStyle,
         subtitleDelayMs = subtitleDelayMs,
         hasSelectedAddonSubtitle = selectedAddonSubtitle != null,
         subtitleAutoSyncCapturedPositionMs = subtitleAutoSyncState.capturedPositionMs ?: -1L,
@@ -875,6 +971,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         notificationMessage = playerNotificationMessage,
         notificationToken = playerNotificationToken,
         party = partyControls,
+        badges = playerBadges,
         showOpeningOverlay = openingOverlayWanted,
         openingArtwork = openingPresentation.artwork,
         openingLogo = openingPresentation.logo,
@@ -952,8 +1049,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         skipPromptStartMs = ((nativeSkipInterval?.startTime ?: 0.0) * 1000).toLong().coerceAtLeast(0L),
         skipPromptEndMs = nativeSkipAction?.targetMs?.coerceAtLeast(0L) ?: 0L,
         skipPromptDismissed = skipIntervalDismissed,
-        nextEpisodeVisible = nextEpisodeForControls != null && !playerControlsLocked,
-        nextEpisodeHeaderLabel = stringResource(Res.string.player_next_episode),
+        nextEpisodeVisible = nextEpisodeForControls != null && (!playerControlsLocked || stillWatchingCountdown != null),
+        nextEpisodeHeaderLabel = if (stillWatchingCountdown != null) {
+            stringResource(Res.string.player_still_watching_title)
+        } else {
+            stringResource(Res.string.player_next_episode)
+        },
         nextEpisodeTitle = nextEpisodeForControls?.let {
             stringResource(
                 Res.string.compose_player_episode_title_format,
@@ -970,10 +1071,18 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         } else {
             stringResource(Res.string.player_next_episode_unaired)
         },
-        nextEpisodePlayable =
-            nextEpisodeForControls?.hasAired == true && nextEpisodeTransition.canAcceptManualTap(),
+        nextEpisodePlayable = stillWatchingCountdown != null ||
+            (nextEpisodeForControls?.hasAired == true && nextEpisodeTransition.canAcceptManualTap()),
+        nextEpisodeExitLabel = if (stillWatchingCountdown != null) {
+            stringResource(Res.string.player_still_watching_exit)
+        } else {
+            ""
+        },
     )
     val gestureCallbacks = rememberSurfaceGestureCallbacks()
+    val fold = LocalFold.current?.takeIf { !isInPip }
+    val videoModifier = if (fold != null) Modifier.fillMaxWidth().height(fold.top) else Modifier.fillMaxSize()
+    val panelModifier = if (fold != null) Modifier.fillMaxSize().padding(top = fold.bottom) else Modifier.fillMaxSize()
     val playbackGesturesEnabled = !isDesktop && !isInPip && initialLoadCompleted && errorMessage == null
     val enableSurfaceGestures = !isDesktop && !isInPip
 
@@ -982,6 +1091,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .padding(end = partyPanelInset)
+            .clipToBounds()
             .onSizeChanged { layoutSize = it }
             .then(
                 if (enableSurfaceGestures) {
@@ -1001,6 +1112,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
                             layoutSize = layoutSize,
                             playbackGesturesEnabled = playbackGesturesEnabled,
                             sideGestureSystemEdgeExclusionPx = sideGestureSystemEdgeExclusionPx,
+                            horizontalSeekSystemEdgeExclusionPx = horizontalSeekSystemEdgeExclusionPx,
                             playerControlsLockedState = gestureCallbacks.playerControlsLocked,
                             touchGesturesEnabledState = gestureCallbacks.touchGesturesEnabled,
                             isHoldToSpeedGestureActiveState = gestureCallbacks.isHoldToSpeedGestureActive,
@@ -1019,22 +1131,39 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
                 }
             ),
     ) {
-        if (renderPlayerSurface) {
-            val surfaceSource = currentPlayerSurfaceSource
+        // A tracker may ask whether this is a rewatch, and the answer decides how the play is recorded,
+        // so nothing plays until every tracker is ready. The startup clock waits for it too.
+        LaunchedEffect(Unit) {
+            val media = currentTrackingMedia()
+            if (media.hasResolvableIdentity) {
+                TrackingScrobbleCoordinator.preparePlayback(
+                    media = media,
+                    progressPercent = ((initialProgressFraction ?: 0f) * 100f).toDouble(),
+                )
+            }
+            trackersPrepared = true
+        }
+
+        if (renderPlayerSurface && (isDesktop || trackersPrepared)) {
+            val surfaceSource = currentPlayerSurfaceSource.takeIf { trackersPrepared }
             val sourceAvailable = surfaceSource != null
+            // Resume and track effects identify a torrent by its logical URL, even after it resolves to HTTP.
+            val controllerSourceUrl = activeSourceUrl.takeIf { sourceAvailable }
             PlatformPlayerSurface(
                 sourceUrl = surfaceSource?.sourceUrl.orEmpty(),
                 sourceAvailable = sourceAvailable,
                 sourceAudioUrl = surfaceSource?.sourceAudioUrl,
                 sourceHeaders = surfaceSource?.sourceHeaders.orEmpty(),
                 sourceResponseHeaders = surfaceSource?.sourceResponseHeaders.orEmpty(),
+                clearKeys = surfaceSource?.clearKeys,
                 externalSubtitles = surfaceSource?.externalSubtitles.orEmpty(),
                 streamType = surfaceSource?.streamType,
-                modifier = Modifier.fillMaxSize(),
+                modifier = videoModifier,
                 playWhenReady = shouldPlay && sourceAvailable,
                 initialPositionMs = surfaceSource?.initialPositionMs,
+                initialProgressFraction = surfaceSource?.initialProgressFraction,
                 initialPositionRequestKey = surfaceSource?.initialPositionRequestKey,
-                resizeMode = resizeMode,
+                resizeMode = if (partyPanelInset > 0.dp) PlayerResizeMode.Fit else resizeMode,
                 playbackEngine = playbackEngineOverride,
                 playerControlsState = playerControlsState,
                 onPlayerControlsAction = { action -> handlePlayerControlsAction(action) },
@@ -1055,7 +1184,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
                 onControllerReady = { controller ->
                     playerController = controller.takeIf { sourceAvailable }
                     playerLifecycleController = controller
-                    playerControllerSourceUrl = surfaceSource?.sourceUrl
+                    playerControllerSourceUrl = controllerSourceUrl
                 },
                 onSnapshot = { raw ->
                     val snapshot = if (isDesktop) raw else guardStreamEnd(raw)
@@ -1101,7 +1230,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         }
 
         AnimatedVisibility(
-            visible = playerSettingsUiState.pauseOverlayEnabled && pausedOverlayVisible && !controlsVisible && !playerControlsLocked && !isInPip,
+            visible = (!isDesktop || playerSurfaceSourceUrl == null) && playerSettingsUiState.pauseOverlayEnabled && pausedOverlayVisible && !controlsVisible && !playerControlsLocked && !isInPip && fold == null,
             enter = fadeIn(animationSpec = tween(durationMillis = 220)),
             exit = fadeOut(animationSpec = tween(durationMillis = 180)),
         ) {
@@ -1121,8 +1250,14 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         }
 
         if (!isDesktop) {
-            RenderPlayerControls(displayedPositionMs = displayedPositionMs, isEpisode = isEpisode)
+            RenderPlayerControls(
+                displayedPositionMs = displayedPositionMs,
+                isEpisode = isEpisode,
+                folded = fold != null,
+                modifier = panelModifier,
+            )
         }
+        Box(modifier = videoModifier) {
         RenderPlaybackOverlays(
             runtime = runtime,
             displayedPositionMs = displayedPositionMs,
@@ -1139,12 +1274,23 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
             // PlayerControlsState instead.
             watchPartyBanner = (connectionStatus?.let { "${it.text}\n${it.detail}" } ?: partyStatusLine?.text)
                 .takeUnless { isDesktop },
+            folded = fold != null,
         )
-        RenderPlaybackDiagnosticsHud()
-        RenderPlayerModals(displayedPositionMs = displayedPositionMs)
-        if (!isDesktop) {
-            if (com.nuvio.app.core.build.UPSTREAM_PARTY_UI_ENABLED) RenderParty(runtime = runtime)
         }
+        RenderPlaybackDiagnosticsHud()
+    }
+    Box(modifier = panelModifier) {
+        if (!isDesktop) {
+            if (com.nuvio.app.core.build.UPSTREAM_PARTY_UI_ENABLED) {
+                RenderParty(
+                    runtime = runtime,
+                    panelWidth = partyPanelWidth,
+                    modal = !dockPartyPanel,
+                    panelVisible = showPartyPanel && !isInPip,
+                )
+            }
+        }
+        RenderPlayerModals(displayedPositionMs = displayedPositionMs)
     }
 }
 
@@ -1167,17 +1313,33 @@ private val PlayerScreenRuntime.activeAddonLogo: String?
     }
 
 private fun PlayerScreenRuntime.currentInitialPositionRequestKey(): String? {
-    val positionMs = activeInitialPositionMs.takeIf { it > 0L } ?: return null
-    return "$activePlaybackIdentity:${activeVideoId.orEmpty()}:$positionMs"
+    val positionMs = activeInitialPositionMs.takeIf { it > 0L }
+    val start = positionMs?.toString()
+        ?: activeInitialProgressFraction?.takeIf { it > 0f }?.let { "f$it" }
+        ?: return null
+    return "$activePlaybackIdentity:${activeVideoId.orEmpty()}:$start"
 }
 
 @Composable
-private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, isEpisode: Boolean) {
+private fun PlayerScreenRuntime.RenderPlayerControls(
+    displayedPositionMs: Long,
+    isEpisode: Boolean,
+    folded: Boolean,
+    modifier: Modifier,
+) {
     val isInPip = rememberIsInPictureInPicture()
     val partyState by PartyRepository.state.collectAsStateWithLifecycle()
     val partyActive = partyState.party != null
+    val playerBadges = if (isDesktop) emptyList() else rememberPlayerBadges()
+    LaunchedEffect(folded) {
+        if (folded) {
+            controlsVisible = true
+            showParentalGuide = false
+        }
+    }
     AnimatedVisibility(
-        visible = (controlsVisible || showParentalGuide) && !playerControlsLocked && !isInPip,
+        visible = (controlsVisible || folded || showParentalGuide) && !playerControlsLocked && !isInPip &&
+            !(folded && isPanelOpen),
         enter = fadeIn(),
         exit = fadeOut(),
     ) {
@@ -1202,7 +1364,8 @@ private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, 
             showRemainingTime = showRemainingTime,
             onRuntimeClick = { showRemainingTime = !showRemainingTime },
             releaseInfo = metaUiState.meta?.takeIf { it.id == parentMetaId }?.releaseInfo,
-            hideDetails = activeSkipInterval != null && !skipIntervalDismissed,
+            badges = playerBadges,
+            hideDetails = activeSkipInterval != null,
             onInteraction = { controlsActivityTick += 1 },
             showPlaybackControls = controlsVisible,
             onLockToggle = {
@@ -1210,10 +1373,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, 
             },
             onBack = { requestBack() },
             onPartyClick = if (com.nuvio.app.core.build.UPSTREAM_PARTY_UI_ENABLED && PartyRepository.available.collectAsStateWithLifecycle().value) {
-                {
-                    showPartyPanel = true
-                    controlsVisible = false
-                }
+                { openPartyPanel() }
             } else {
                 null
             },
@@ -1227,6 +1387,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, 
                 refreshTracks()
                 showSubtitleModal = true
             },
+            onSubtitleLongClick = { toggleSubtitlesFromControls() },
             onAudioClick = {
                 refreshTracks()
                 showAudioModal = true
@@ -1242,8 +1403,11 @@ private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, 
             onSourcesClick = if (activeVideoId != null) { { openSourcesPanel() } } else null,
             onEpisodesClick = if (isSeries) { { openEpisodesPanel() } } else null,
             onNextEpisodeClick = if (nextEpisodeInfo?.hasAired == true) { { playNextEpisodeFromControls() } } else null,
+            chapters = chapters,
+            onChaptersClick = if (chapters.isNotEmpty()) { { openChaptersPanel() } } else null,
             onOpenInExternalPlayer = args.onOpenInExternalPlayer
-                ?.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) }
+                // External players cannot be handed ClearKey keys.
+                ?.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) || activeStream?.behaviorHints?.clearKeys != null }
                 ?.let { openExternal ->
                 {
                     val loadedSubtitles = addonSubtitles
@@ -1272,6 +1436,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, 
                             season = activeSeasonNumber,
                             episode = activeEpisodeNumber,
                             episodeTitle = activeEpisodeTitle,
+                            contentEndSeconds = contentEndMarkerIntervals().creditsStartSeconds(),
                         ),
                     )
                 }
@@ -1286,7 +1451,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, 
                 null
             },
             onSwitchEngineClick = if (playerController?.playbackEngine != null) {
-                { switchPlaybackEngine() }
+                { showSwitchEngineConfirm = true }
             } else {
                 null
             },
@@ -1309,7 +1474,23 @@ private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, 
                 scheduleProgressSyncAfterSeek()
             },
             horizontalSafePadding = horizontalSafePadding,
-            modifier = Modifier.fillMaxSize(),
+            modifier = modifier,
+            foldLayout = folded,
+            gestureController = gestureController,
+            onWake = {
+                controlsVisible = true
+                controlsActivityTick += 1
+            },
+        )
+    }
+    AnimatedVisibility(
+        visible = folded && playerControlsLocked && !isInPip,
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        FoldLockedControls(
+            onUnlock = { unlockPlayerControls() },
+            modifier = modifier,
         )
     }
 }
@@ -1532,7 +1713,7 @@ private fun PlayerScreenRuntime.startWatchTogetherFromCurrentPlayback() {
     )
 }
 
-private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: Double): Boolean {
+internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: Double): Boolean {
     if (type.shouldLogPlayerControlsEvent()) {
         playerControlsLog.d { "event type=$type value=$value ${playerControlLogContext()}" }
     }
@@ -1571,6 +1752,10 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
         "setPlaybackSpeed" -> {
             if (!isPartySynced) return false
             selectPlaybackSpeed(value.toFloat())
+        }
+        "streamInfo" -> refreshStreamInfo()
+        "selectChapter" -> {
+            selectChapter(value.toInt())
         }
         "reloadSources" -> {
             prepareSourcesForPlayerControls(forceRefresh = true)
@@ -1810,12 +1995,20 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
             skipIntervalDismissed = true
         }
         "playNextEpisode" -> {
-            if (nextEpisodeInfo?.hasAired == true) {
+            if (stillWatchingCountdown != null) {
+                if (!partyBlocksControl()) onStillWatchingContinue()
+            } else if (nextEpisodeInfo?.hasAired == true) {
                 playNextEpisodeFromControls()
             }
         }
-        "dismissNextEpisode" ->
-            cancelNextEpisodeTransition(suppressForCurrentEpisode = true)
+        "exitStillWatching" -> exitFromStillWatching()
+        "dismissNextEpisode" -> {
+            if (stillWatchingCountdown != null) {
+                exitFromStillWatching()
+            } else {
+                cancelNextEpisodeTransition(suppressForCurrentEpisode = true)
+            }
+        }
         "enableP2pForPlayerControls" -> enableP2pForPlayerControls()
         "cancelP2pForPlayerControls" -> {
             playerControlsPendingP2pSwitch = null
@@ -1830,19 +2023,15 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
         }
         "selectBuiltInSubtitleTrack" -> {
             val index = value.toInt()
-            val wasCustom = useCustomSubtitles
             playerControlsLog.d {
-                "selectBuiltInSubtitleTrack index=$index wasCustom=$wasCustom tracks=${subtitleTracks.size} ${playerControlLogContext()}"
+                "selectBuiltInSubtitleTrack index=$index wasCustom=$useCustomSubtitles tracks=${availableSubtitleTracks.size} ${playerControlLogContext()}"
             }
-            selectedSubtitleIndex = index
-            selectedAddonSubtitleId = null
-            useCustomSubtitles = false
-            persistInternalSubtitlePreference(subtitleTracks.firstOrNull { it.index == index })
-            if (wasCustom) {
-                playerController?.clearExternalSubtitleAndSelect(index)
-            } else {
-                playerController?.selectSubtitleTrack(index)
+            if (index >= 0 && serverSubtitleTracks.isEmpty() && subtitleTracks.none { it.index == index }) {
+                playerController?.getSubtitleTracks()?.let { refreshed ->
+                    if (refreshed.isNotEmpty()) subtitleTracks = refreshed
+                }
             }
+            selectBuiltInSubtitleByUser(index)
         }
         "selectAudioTrack" -> {
             val controller = playerController ?: return true
@@ -1856,18 +2045,14 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
             persistAudioPreference(track)
             controller.selectAudioTrack(track.index)
         }
-        "fetchAddonSubtitles" -> fetchAddonSubtitlesForActiveItem()
         "selectAddonSubtitle" -> {
             val addon = visibleAddonSubtitles.getOrNull(value.toInt()) ?: return true
             playerControlsLog.d {
                 "selectAddonSubtitle index=${value.toInt()} addonId=${addon.id} language=${addon.language} ${playerControlLogContext()}"
             }
-            selectedAddonSubtitleId = addon.id
-            selectedSubtitleIndex = -1
-            useCustomSubtitles = true
-            persistAddonSubtitlePreference(addon)
-            playerController?.setSubtitleUri(addon.url)
+            selectAddonSubtitleByUser(addon)
         }
+        "subtitleVisibility" -> playerController?.setSubtitleVisible(value != 0.0)
         "subtitleDelayDelta" -> setSubtitleDelay((subtitleDelayMs + value.toInt()).coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS))
         "subtitleDelayReset" -> setSubtitleDelay(0)
         "subtitleAutoSyncCapture" -> captureSubtitleAutoSyncTime()
@@ -1877,43 +2062,95 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
             applySubtitleAutoSyncCue(cue)
         }
         "subtitleCustomStyleToggle" -> {
-            PlayerSettingsRepository.setUseLibass(!playerSettingsUiState.useLibass)
+            if (isAssSubtitleStyleActive && playerController?.supportsAssStyleCustomization == true) {
+                val assStyle = playerSettingsUiState.assSubtitleStyle
+                PlayerSettingsRepository.setAssSubtitleStyle(
+                    assStyle.copy(appearance = assStyle.appearance.copy(customizeAss = !assStyle.appearance.customizeAss)),
+                )
+            }
         }
         "subtitleFontSizeDelta" -> {
-            PlayerSettingsRepository.setSubtitleStyle(
-                writableSubtitleStyle.copy(fontSizeSp = (subtitleStyle.fontSizeSp + value.toInt()).coerceIn(subtitleFontSizeRangeSp)),
-            )
+            updateActiveSubtitleStyle { style ->
+                style.copy(fontSizeSp = (style.fontSizeSp + value.toInt()).coerceIn(subtitleFontSizeRangeSp))
+            }
         }
         "subtitleOutlineToggle" -> {
-            PlayerSettingsRepository.setSubtitleStyle(writableSubtitleStyle.copy(outlineEnabled = !subtitleStyle.outlineEnabled))
+            updateActiveSubtitleStyle { style -> style.copy(outlineEnabled = !style.outlineEnabled) }
         }
         "subtitleBoldToggle" -> {
-            PlayerSettingsRepository.setSubtitleStyle(writableSubtitleStyle.copy(bold = !subtitleStyle.bold))
+            updateActiveSubtitleStyle { style -> style.copy(bold = !style.bold) }
         }
         "subtitleBottomOffsetDelta" -> {
-            PlayerSettingsRepository.setSubtitleStyle(
-                writableSubtitleStyle.copy(bottomOffset = (subtitleStyle.bottomOffset + value.toInt()).coerceIn(0, 200)),
-            )
+            updateActiveSubtitleStyle { style ->
+                style.copy(bottomOffset = (style.bottomOffset + value.toInt()).coerceIn(0, 200))
+            }
         }
         "subtitleTextColor" -> {
             SubtitleColorSwatches.getOrNull(value.toInt())?.let { color ->
-                PlayerSettingsRepository.setSubtitleStyle(writableSubtitleStyle.copy(textColor = color.copy(alpha = subtitleStyle.textColor.alpha)))
+                updateActiveSubtitleStyle { style -> style.copy(textColor = color.copy(alpha = style.textColor.alpha)) }
             }
         }
         "subtitleOutlineColor" -> {
-            SubtitleOutlineColorSwatches.getOrNull(value.toInt())?.let { color ->
-                PlayerSettingsRepository.setSubtitleStyle(
-                    writableSubtitleStyle.copy(outlineEnabled = true, outlineColor = color),
-                )
+            SubtitleColorSwatches.getOrNull(value.toInt())?.let { color ->
+                updateActiveSubtitleStyle { style -> style.copy(outlineColor = color) }
+            }
+        }
+        "subtitleBackgroundColor" -> {
+            SubtitleColorSwatches.getOrNull(value.toInt())?.let { color ->
+                updateActiveSubtitleStyle { style -> style.copy(backgroundColor = color.copy(alpha = style.backgroundColor.alpha)) }
+            }
+        }
+        "subtitleBackgroundOpacity" -> {
+            val alpha = (value.toFloat() / 100f).coerceIn(0f, 1f)
+            updateActiveSubtitleStyle { style -> style.copy(backgroundColor = style.backgroundColor.copy(alpha = alpha)) }
+        }
+        "subtitleFontImport" -> {
+            subtitleFontImportFailed = false
+            subtitleFontImportToken++
+        }
+        "subtitleFontRemove" -> {
+            val fonts = SubtitleFonts.installed()
+            fonts.getOrNull(value.toInt() - BuiltInSubtitleFonts.size)?.let { font ->
+                SubtitleFonts.remove(font.id)
+                subtitleFontsRevision++
+                if (subtitleStyle.appearance.fontId == font.id) {
+                    PlayerSettingsRepository.setSubtitleStyle(writableSubtitleStyle.copy(appearance = subtitleStyle.appearance.copy(fontId = "default")))
+                }
+                val assStyle = playerSettingsUiState.assSubtitleStyle
+                if (assStyle.appearance.fontId == font.id) {
+                    PlayerSettingsRepository.setAssSubtitleStyle(assStyle.copy(appearance = assStyle.appearance.copy(fontId = "default")))
+                }
             }
         }
         "subtitleTextOpacity" -> {
             val alpha = (value.toFloat() / 100f).coerceIn(0f, 1f)
-            PlayerSettingsRepository.setSubtitleStyle(writableSubtitleStyle.copy(textColor = subtitleStyle.textColor.copy(alpha = alpha)))
+            updateActiveSubtitleStyle { style -> style.copy(textColor = style.textColor.copy(alpha = alpha)) }
         }
-        "subtitleStyleReset" -> PlayerSettingsRepository.setSubtitleStyle(
-            SubtitleStyleState.DEFAULT.copy(useForcedSubtitles = writableSubtitleStyle.useForcedSubtitles),
-        )
+        "subtitleFont" -> {
+            val fonts = BuiltInSubtitleFonts + SubtitleFonts.installed().map { it.id }
+            fonts.getOrNull(value.toInt())?.let { id ->
+                updateActiveSubtitleStyle { style -> style.copy(appearance = style.appearance.copy(fontId = id)) }
+            }
+        }
+        "subtitleShadowToggle" -> {
+            updateActiveSubtitleStyle { style ->
+                val appearance = style.appearance
+                style.copy(appearance = appearance.copy(shadowEnabled = !appearance.shadowEnabled))
+            }
+        }
+        "subtitleShadowOpacityDelta" -> {
+            updateActiveSubtitleStyle { style ->
+                val appearance = style.appearance
+                style.copy(appearance = appearance.copy(shadowOpacity = (appearance.shadowOpacity + value.toInt()).coerceIn(0, 100)))
+            }
+        }
+        "subtitleShadowSizeDelta" -> {
+            updateActiveSubtitleStyle { style ->
+                val appearance = style.appearance
+                style.copy(appearance = appearance.copy(shadowSize = (appearance.shadowSize + value.toInt()).coerceIn(1, 8)))
+            }
+        }
+        "subtitleStyleReset" -> updateActiveSubtitleStyle(SubtitleStyleState::resetAppearance)
         "parentalGuideComplete" -> {
             showParentalGuide = false
         }
@@ -1965,11 +2202,88 @@ private fun PlayerScreenRuntime.handleSocialNotificationAction(
     }
 }
 
+private fun PlayerScreenRuntime.updateActiveSubtitleStyle(
+    transform: (SubtitleStyleState) -> SubtitleStyleState,
+) {
+    // Z: written over the stored style, never the one in play - the title language plan may have
+    // changed the forced-only flag for this title alone (`PlayerTitleLanguagePlan.kt`).
+    if (isAssSubtitleStyleActive) {
+        PlayerSettingsRepository.setAssSubtitleStyle(transform(activeSubtitleStyle))
+    } else {
+        PlayerSettingsRepository.setSubtitleStyle(transform(writableSubtitleStyle))
+    }
+}
+
+private const val PLAYER_VOLUME_STEP = 0.05f
+
+/**
+ * Executes keyboard/gamepad player commands. Registered through [PlayerControllerBridge] while the
+ * player is on screen so the desktop key dispatcher and the spatial focus engine can drive playback.
+ */
+internal fun PlayerScreenRuntime.handlePlayerControllerCommand(command: PlayerCommand): Boolean =
+    when (command) {
+        PlayerCommand.SeekBack -> seekPlayerBy(-10_000L)
+        PlayerCommand.SeekForward -> seekPlayerBy(10_000L)
+        PlayerCommand.VolumeUp -> adjustPlayerVolume(PLAYER_VOLUME_STEP)
+        PlayerCommand.VolumeDown -> adjustPlayerVolume(-PLAYER_VOLUME_STEP)
+        PlayerCommand.TogglePlayback -> {
+            // Updates shouldPlay, which drives playWhenReady on every platform.
+            toggleFromNativeControls()
+            true
+        }
+        PlayerCommand.ToggleChrome -> {
+            controlsVisible = !controlsVisible
+            true
+        }
+        PlayerCommand.Back -> {
+            requestBack()
+            true
+        }
+        PlayerCommand.Subtitles -> {
+            refreshTracks()
+            showSubtitleModal = true
+            true
+        }
+        PlayerCommand.Audio -> {
+            refreshTracks()
+            showAudioModal = true
+            true
+        }
+        PlayerCommand.Episodes -> {
+            prepareEpisodesForPlayerControls()
+            true
+        }
+        PlayerCommand.Sources -> {
+            prepareSourcesForPlayerControls()
+            true
+        }
+    }
+
+/** Seeks through the current engine, showing the same +/-10s feedback as the keyboard shortcut. */
+private fun PlayerScreenRuntime.seekPlayerBy(offsetMs: Long): Boolean {
+    if (isPartySynced) {
+        seekBy(offsetMs)
+        return true
+    }
+    val controller = playerController ?: return false
+    seekFromNativeControls(offsetMs)
+    controller.seekBy(offsetMs)
+    return true
+}
+
+private fun PlayerScreenRuntime.adjustPlayerVolume(delta: Float): Boolean {
+    gestureController?.let { controller ->
+        val current = controller.currentVolume()?.fraction ?: 1f
+        controller.setVolume((current + delta).coerceIn(0f, 1f))
+        return true
+    }
+    return playerController?.adjustVolumeBy(delta) ?: false
+}
+
 private fun PlayerScreenRuntime.requestP2pConsentForPlayerControls(
     stream: StreamItem,
     episode: MetaVideo?,
-): Boolean {
-    val shouldRequestConsent = shouldRequestP2pConsentForPlayerControls(
+): Boolean {    val shouldRequestConsent = shouldRequestP2pConsentForPlayerControls(
         isP2pStream = isP2pStream(stream),
         shouldResolveToPlayableStream = DirectDebridPlaybackResolver.shouldResolveToPlayableStream(stream),
         p2pSettingsVisible = P2pSettingsRepository.isVisible,
@@ -2165,30 +2479,61 @@ private fun String.shouldLogPlayerControlsEvent(): Boolean {
         normalized == "toggle"
 }
 
+private fun PlayerScreenRuntime.canOpenExternalPlayer(): Boolean =
+    args.onOpenInExternalPlayer != null &&
+        !ServerStreams.isServerSourceId(activeProviderAddonId) &&
+        activeStream?.behaviorHints?.clearKeys == null &&
+        (!isDesktop || (
+            !isPartySynced && activeTorrentInfoHash == null && activeSourceAudioUrl.isNullOrBlank() &&
+                activeStream?.serverTarget == null && playerSettingsUiState.canOpenExternally(activeSourceHeaders)
+            ))
+
 private fun PlayerScreenRuntime.openInExternalPlayer() {
     val openExternal = args.onOpenInExternalPlayer ?: return
-    val loadedSubtitles = addonSubtitles
-        .takeIf { it.isNotEmpty() }
-        ?.map { sub ->
-            SubtitleInput(
-                url = sub.url,
-                name = buildString {
-                    if (!sub.addonName.isNullOrBlank()) append("[${sub.addonName}] ")
-                    append(sub.display)
-                },
-                lang = sub.language,
-            )
+    if (!canOpenExternalPlayer() || externalLaunchJob?.isActive == true) return
+    val subtitles = when {
+        !isDesktop -> addonSubtitles
+        !playerSettingsUiState.externalPlayerForwardSubtitles -> emptyList()
+        selectedAddonSubtitle != null -> listOfNotNull(selectedAddonSubtitle)
+        else -> addonSubtitles.filter { subtitle ->
+            preferredSubtitleTargetsForSettings(playerSettingsUiState).any { language ->
+                languageMatchesPreference(subtitle.language, language)
+            }
         }
-    openExternal(
-        ExternalPlayerPlaybackRequest(
-            sourceUrl = activeSourceUrl,
-            title = title,
-            streamTitle = activeStreamTitle,
-            sourceHeaders = activeSourceHeaders,
-            resumePositionMs = playbackSnapshot.positionMs,
-            subtitles = loadedSubtitles,
-        ),
+    }.map { sub ->
+        SubtitleInput(
+            url = sub.url,
+            name = buildString {
+                if (!sub.addonName.isNullOrBlank()) append("[${sub.addonName}] ")
+                append(sub.display)
+            },
+            lang = sub.language,
+        )
+    }.ifEmpty { null }
+    val request = ExternalPlayerPlaybackRequest(
+        sourceUrl = activeSourceUrl,
+        title = title,
+        streamTitle = activeStreamTitle,
+        sourceHeaders = activeSourceHeaders,
+        resumePositionMs = playbackSnapshot.positionMs,
+        durationMs = playbackSnapshot.durationMs.takeIf { it > 0L },
+        playbackSession = playbackSession,
+        subtitles = subtitles,
+        season = activeSeasonNumber,
+        episode = activeEpisodeNumber,
+        episodeTitle = activeEpisodeTitle,
+        contentEndSeconds = contentEndMarkerIntervals().creditsStartSeconds(),
     )
+    if (!isDesktop) {
+        openExternal(request)
+        return
+    }
+    externalLaunchJob = scope.launch {
+        val cached = subtitles?.let { SubtitleCacheProvider.cacheForExternalPlayer(it) }
+        if (activeSourceUrl != request.sourceUrl || !canOpenExternalPlayer()) return@launch
+        val current = request.copy(subtitles = cached, resumePositionMs = playbackSnapshot.positionMs)
+        if (openExternal(current)) requestBack()
+    }
 }
 
 private fun PlayerScreenRuntime.buildPlayerControlFilters(
@@ -2339,10 +2684,10 @@ private fun formatStreamVideoSize(bytes: Long?): String {
     val gib = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
     val sizeLabel = if (gib >= 1.0) {
         val roundedGiB = kotlin.math.round(gib * 10.0) / 10.0
-        "$roundedGiB ${localizedByteUnit("GB")}"
+        "$roundedGiB ${stringResource(Res.string.unit_bytes_gb)}"
     } else {
         val mib = bytes.toDouble() / (1024.0 * 1024.0)
-        "${kotlin.math.round(mib).toInt()} ${localizedByteUnit("MB")}"
+        "${kotlin.math.round(mib).toInt()} ${stringResource(Res.string.unit_bytes_mb)}"
     }
     return stringResource(Res.string.streams_size, sizeLabel)
 }
@@ -2379,27 +2724,48 @@ private data class PlayerControlSubtitleSelection(
     val options: List<PlayerControlSubtitleOptionItem>,
     val selectedLanguageKey: String,
     val selectedOptionId: String,
+    val syncState: String,
+    val syncStateLabel: String,
 )
+
+private fun autoSyncStatusLabel(state: AutoSyncState): StringResource = when (state) {
+    AutoSyncState.SYNCED -> Res.string.autosync_status_synced
+    AutoSyncState.NOT_NEEDED -> Res.string.autosync_status_not_needed
+    AutoSyncState.IN_PROGRESS -> Res.string.autosync_status_in_progress
+    AutoSyncState.NO_FIT -> Res.string.autosync_status_no_fit
+    AutoSyncState.NO_REFERENCE -> Res.string.autosync_status_no_reference
+    AutoSyncState.FAILED -> Res.string.autosync_status_failed
+    AutoSyncState.DISABLED -> Res.string.autosync_status_disabled
+}
 
 @Composable
 private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerControlSubtitleSelection {
+    val autoSync by AutoSyncSyncedSubtitle.status.collectAsState()
+    val tracks = availableSubtitleTracks
+    val selectedIndex = activeSubtitleIndex
     val selectedAddon = selectedAddonSubtitle
-    val selectedLanguageKey = selectedSubtitleLanguageKey(
-        subtitleTracks = subtitleTracks,
-        selectedSubtitleIndex = selectedSubtitleIndex,
-        selectedAddonSubtitle = selectedAddon,
-    )
-    val selectedOptionId = selectedSubtitleOptionId(
-        subtitleTracks = subtitleTracks,
-        selectedSubtitleIndex = selectedSubtitleIndex,
-        selectedAddonSubtitle = selectedAddon,
-    ).orEmpty()
+    val syncState = autoSync?.takeIf { it.url == selectedAddon?.url }?.state
+    val syncStateLabel = syncState?.let { stringResource(autoSyncStatusLabel(it)) }.orEmpty()
+    var selectedLanguageKey = "__off__"
+    var selectedOptionId = ""
+    if (selectedAddon != null || selectedIndex != -1) {
+        selectedLanguageKey = selectedSubtitleLanguageKey(
+            subtitleTracks = tracks,
+            selectedSubtitleIndex = selectedIndex,
+            selectedAddonSubtitle = selectedAddon,
+        )
+        selectedOptionId = selectedSubtitleOptionId(
+            subtitleTracks = tracks,
+            selectedSubtitleIndex = selectedIndex,
+            selectedAddonSubtitle = selectedAddon,
+        ).orEmpty()
+    }
+    val preferredLanguages = preferredSubtitleTargetsForSettings(playerSettingsUiState)
     val languageItems = buildSubtitleLanguageItems(
-        subtitleTracks = subtitleTracks,
+        subtitleTracks = tracks,
         addonSubtitles = visibleAddonSubtitles,
-        preferredLanguage = playerSettingsUiState.preferredSubtitleLanguage,
-        secondaryPreferredLanguage = playerSettingsUiState.secondaryPreferredSubtitleLanguage,
-        showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages,
+        preferredLanguages = preferredLanguages,
+        showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages && preferredLanguages.isNotEmpty(),
         selectedLanguageKey = selectedLanguageKey,
     )
     val noneLabel = stringResource(Res.string.compose_player_none)
@@ -2422,7 +2788,7 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
     val options = languageItems.flatMap { language ->
         buildSubtitleSelectionOptions(
             languageKey = language.key,
-            subtitleTracks = subtitleTracks,
+            subtitleTracks = tracks,
             addonSubtitles = visibleAddonSubtitles,
         ).map { option ->
             when (option) {
@@ -2438,11 +2804,12 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
                         option.track.index,
                     ),
                     metadata = forcedLabel.takeIf { option.track.isForced }.orEmpty(),
+                    formatBadge = option.track.formatBadge?.label.orEmpty(),
                     isSelected = option.id == selectedOptionId,
                 )
 
                 is SubtitleSelectionOption.Addon -> {
-                    val title = languageLabelForCode(option.subtitle.language)
+                    val title = option.subtitle.title ?: languageLabelForCode(option.subtitle.language)
                     PlayerControlSubtitleOptionItem(
                         id = option.id,
                         languageKey = language.key,
@@ -2450,10 +2817,12 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
                         index = visibleAddonSubtitles.indexOf(option.subtitle).coerceAtLeast(0),
                         sourceLabel = option.subtitle.addonName ?: addonLabel,
                         title = title,
-                        metadata = option.subtitle.display.takeIf {
+                        metadata = (option.subtitle.label ?: option.subtitle.display).takeIf {
                             it.isNotBlank() && it != title
                         }.orEmpty(),
+                        formatBadge = option.subtitle.formatBadge?.label.orEmpty(),
                         isSelected = option.id == selectedOptionId,
+                        isAutoSynced = option.id == selectedOptionId && syncState == AutoSyncState.SYNCED,
                     )
                 }
             }
@@ -2464,6 +2833,8 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
         options = options,
         selectedLanguageKey = selectedLanguageKey,
         selectedOptionId = selectedOptionId,
+        syncState = syncState?.name?.lowercase().orEmpty(),
+        syncStateLabel = syncStateLabel,
     )
 }
 
@@ -2493,16 +2864,20 @@ private fun formatPlayerControlsCueTimestamp(timeMs: Long): String {
 
 @Composable
 private fun PlayerScreenRuntime.buildPlayerControlEpisodeItems(): List<PlayerControlEpisodeItem> {
+    if (playerMetaVideos.isEmpty()) return emptyList()
     val items = mutableListOf<PlayerControlEpisodeItem>()
-    for ((index, video) in playerMetaVideos.withIndex()) {
-        if (video.season == null && video.episode == null) continue
+    // byVideoId is a computed property that regroups every progress entry, so read it once.
+    val progressByVideoId = watchProgressUiState.byVideoId
+    // Addons can send a season's episodes out of order, so list them in viewing order. Each item
+    // keeps its index in playerMetaVideos, which "selectEpisode" uses to find the episode.
+    for ((index, video) in playerMetaVideos.numberedEpisodesInViewingOrder()) {
         val episodeVideoId = buildPlaybackVideoId(
             parentMetaId = parentMetaId,
             seasonNumber = video.season,
             episodeNumber = video.episode,
             fallbackVideoId = video.id,
         )
-        val isWatched = watchProgressUiState.byVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
+        val isWatched = progressByVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
             WatchingState.isEpisodeWatched(
                 watchedKeys = watchedUiState.watchedKeys,
                 metaType = parentMetaType,
@@ -2580,6 +2955,7 @@ private fun BoxScope.RenderPlaybackOverlays(
     p2pRebufferProgress: Float?,
     suppressOpeningOverlay: Boolean,
     watchPartyBanner: String?,
+    folded: Boolean,
 ) {
     runtime.run {
         val startingEpisode = nextEpisodeTransition
@@ -2596,7 +2972,7 @@ private fun BoxScope.RenderPlaybackOverlays(
         PlayerPlaybackOverlays(
             playerControlsLocked = playerControlsLocked,
             useLegacyLayout = isDesktop || playerSettingsUiState.useLegacyPlayerLayout,
-            lockedOverlayVisible = lockedOverlayVisible,
+            lockedOverlayVisible = lockedOverlayVisible && !folded,
             showRemainingTime = showRemainingTime,
             playbackSnapshot = playbackSnapshot,
             displayedPositionMs = displayedPositionMs,
@@ -2624,7 +3000,7 @@ private fun BoxScope.RenderPlaybackOverlays(
                 else -> playerLoadingStatusMessage(
                     showStatus = playerSettingsUiState.showPlayerLoadingStatus,
                     controllerReady = playerController != null,
-                    buffering = playbackSnapshot.isLoading,
+                    snapshot = playbackSnapshot,
                 )
             },
             p2pInitialLoadingProgress = p2pInitialLoadingProgress,
@@ -2666,6 +3042,9 @@ private fun BoxScope.RenderPlaybackOverlays(
             onDismissNextEpisode = {
                 cancelNextEpisodeTransition(suppressForCurrentEpisode = true)
             },
+            stillWatchingCountdown = stillWatchingCountdown,
+            onContinueStillWatching = { if (!partyBlocksControl()) onStillWatchingContinue() },
+            onExitStillWatching = { exitFromStillWatching() },
             errorMessage = errorMessage,
             problem = rememberPlaybackProblem(),
             problemBusy = replacementJob?.isActive == true,
@@ -2702,6 +3081,17 @@ private fun BoxScope.RenderPlaybackOverlays(
 
 @Composable
 private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
+    PlayerChaptersPanel(
+        visible = showChaptersPanel && chapters.isNotEmpty(),
+        chapters = chapters,
+        positionMs = displayedPositionMs,
+        durationMs = playbackSnapshot.durationMs,
+        onChapterSelected = { selectChapter(it) },
+        onDismiss = {
+            showChaptersPanel = false
+            controlsVisible = true
+        },
+    )
     PlayerScreenModalHosts(
         pendingP2pSwitch = pendingP2pSwitch,
         onPendingP2pSwitchChanged = { pendingP2pSwitch = it },
@@ -2732,57 +3122,50 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             }
         },
         onAudioModalDismissed = { showAudioModal = false },
+        showAudioDelay = playerController?.supportsAudioDelay == true,
+        supportsAssStyleCustomization = isAssSubtitleStyleActive && playerController?.supportsAssStyleCustomization == true,
+        audioDelayMs = audioDelayMs,
+        onAudioDelayChanged = { delayMs -> setAudioDelay(delayMs) },
+        showAudioAmplification = playerController?.supportsAudioAmplification == true,
+        audioAmplificationDb = audioAmplificationDb,
+        keepAudioAmplification = playerSettingsUiState.persistAudioAmplification,
+        onAudioAmplificationChanged = { db -> setAudioAmplification(db) },
+        onKeepAudioAmplificationChanged = { keep -> setKeepAudioAmplification(keep) },
+        showCenterMix = centerMixAvailable,
+        centerMixLevelDb = centerMixLevelDb,
+        onCenterMixLevelChanged = { db -> setCenterMixLevel(db) },
+        showNightMode = playerController?.supportsNightMode == true,
+        nightMode = playerSettingsUiState.nightMode,
+        onNightModeChanged = { mode -> setNightMode(mode) },
         showSubtitleModal = showSubtitleModal,
-        subtitleTracks = serverSubtitleTracks.ifEmpty { subtitleTracks },
-        selectedSubtitleIndex = if (serverSubtitleTracks.isEmpty()) {
-            selectedSubtitleIndex
-        } else {
-            serverSubtitleTracks.firstOrNull { it.isSelected }?.index ?: -1
-        },
+        subtitleTracks = availableSubtitleTracks,
+        selectedSubtitleIndex = activeSubtitleIndex,
         addonSubtitles = visibleAddonSubtitles,
         selectedAddonSubtitleId = selectedAddonSubtitleId,
         isLoadingAddonSubtitles = isLoadingAddonSubtitles,
-        subtitleStyle = subtitleStyle,
+        subtitleStyle = activeSubtitleStyle,
         subtitleDelayMs = subtitleDelayMs,
         selectedAddonSubtitle = selectedAddonSubtitle,
         subtitleAutoSyncState = subtitleAutoSyncState,
-        onBuiltInSubtitleTrackSelected = { index ->
-            if (serverSubtitleTracks.isNotEmpty() && index >= 0) {
-                selectServerSubtitleTrack(index)
+        onBuiltInSubtitleTrackSelected = { index -> selectBuiltInSubtitleByUser(index) },
+        onAddonSubtitleSelected = { addon -> selectAddonSubtitleByUser(addon) },
+        onAddonSubtitleLongPress = { addon -> openSubtitleSyncPanel(addon) },
+        onSubtitleStyleChanged = { style ->
+            if (isAssSubtitleStyleActive) {
+                PlayerSettingsRepository.setAssSubtitleStyle(style)
             } else {
-                val wasCustom = useCustomSubtitles
-                isUserExplicitSubtitleSelection = true
-                preferredSubtitleSelectionApplied = true
-                selectedSubtitleIndex = index
-                selectedAddonSubtitleId = null
-                useCustomSubtitles = false
-                persistInternalSubtitlePreference(subtitleTracks.firstOrNull { it.index == index })
-                if (wasCustom) {
-                    playerController?.clearExternalSubtitleAndSelect(index)
-                } else {
-                    playerController?.selectSubtitleTrack(index)
-                }
-                if (hasBurnedInServerSubtitle) clearServerSubtitleTrack()
+                PlayerSettingsRepository.setSubtitleStyle(style)
             }
         },
-        onAddonSubtitleSelected = { addon ->
-            isUserExplicitSubtitleSelection = true
-            selectedAddonSubtitleId = addon.selectionKey
-            selectedSubtitleIndex = -1
-            useCustomSubtitles = true
-            preferredSubtitleSelectionApplied = true
-            persistAddonSubtitlePreference(addon)
-            attachSelectedAddonSubtitleWithAutoSync(addon.url) // AutoSync hook
-            if (hasBurnedInServerSubtitle) clearServerSubtitleTrack()
-        },
-        onFetchAddonSubtitles = { fetchAddonSubtitlesForActiveItem() },
-        onSubtitleStyleChanged = PlayerSettingsRepository::setSubtitleStyle,
         onSubtitleDelayChanged = { delayMs -> setSubtitleDelay(delayMs) },
         onSubtitleDelayReset = { setSubtitleDelay(0) },
         onAutoSyncCapture = { captureSubtitleAutoSyncTime() },
         onAutoSyncCueSelected = { cue -> applySubtitleAutoSyncCue(cue) },
         onAutoSyncReload = { loadSubtitleAutoSyncCues(force = true) },
-        onSubtitleModalDismissed = { showSubtitleModal = false },
+        onSubtitleModalDismissed = {
+            subtitleSyncPanel = null
+            showSubtitleModal = false
+        },
         showVideoSettingsModal = showVideoSettingsModal,
         playerSettings = playerSettingsUiState,
         onVideoSettingsChanged = {
@@ -2793,8 +3176,15 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         sourceStreamsState = sourceStreamsState,
         contentTitle = title,
         activeEpisodeTitle = activeEpisodeTitle,
-        activeSourceUrl = activeSourceUrl,
-        activeStreamTitle = activeStreamTitle,
+        currentStream = PlayerCurrentStream(
+            url = activeSourceUrl,
+            name = activeStreamTitle,
+            description = activeStreamSubtitle,
+            addonId = activeProviderAddonId,
+            infoHash = activeStream?.p2pInfoHash ?: activeTorrentInfoHash,
+            fileIdx = activeStream?.p2pFileIdx ?: activeTorrentFileIdx,
+            filename = activeSourceFilename,
+        ),
         onSourceFilterSelected = PlayerStreamsRepository::selectSourceFilter,
         onSourceStreamSelected = { stream -> switchToUserSelectedSource(stream) },
         onReloadSources = {
@@ -2802,6 +3192,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             if (vid != null) {
                 PlayerStreamsRepository.loadSources(
                     type = contentType ?: parentMetaType,
+                    parentMetaId = parentMetaId,
                     videoId = vid,
                     season = activeSeasonNumber,
                     episode = activeEpisodeNumber,
@@ -2833,6 +3224,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         onEpisodeStreamsRequested = { episode ->
             PlayerStreamsRepository.loadEpisodeStreams(
                 type = contentType ?: parentMetaType,
+                parentMetaId = parentMetaId,
                 videoId = episode.id,
                 season = episode.season,
                 episode = episode.episode,
@@ -2851,6 +3243,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             if (episode != null) {
                 PlayerStreamsRepository.loadEpisodeStreams(
                     type = contentType ?: parentMetaType,
+                    parentMetaId = parentMetaId,
                     videoId = episode.id,
                     season = episode.season,
                     episode = episode.episode,
@@ -2945,6 +3338,16 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             },
         )
     }
+    LaunchedEffect(showSubtitleModal) {
+        if (!showSubtitleModal) subtitleSyncPanel = null
+    }
+    SubtitleSyncPanel(
+        panel = subtitleSyncPanel.takeIf { showSubtitleModal },
+        positionMs = displayedPositionMs,
+        userDelayMs = subtitleDelayMs,
+        onAction = { action -> applySubtitleSyncAction(action) },
+        onDismiss = { subtitleSyncPanel = null },
+    )
     StreamInfoOverlay(
         visible = showStreamInfo,
         addonName = activeProviderName,
@@ -2959,6 +3362,21 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         addonSubtitle = selectedAddonSubtitle.takeIf { useCustomSubtitles },
         onDismiss = { showStreamInfo = false },
     )
+    val switchEngineTarget = playerController?.playbackEngine?.switchTarget
+    if (switchEngineTarget != null) {
+        NuvioStatusModal(
+            isVisible = showSwitchEngineConfirm,
+            title = stringResource(Res.string.player_engine_switch_title, switchEngineTarget.label),
+            message = stringResource(Res.string.player_engine_switch_message),
+            confirmText = stringResource(Res.string.action_switch),
+            dismissText = stringResource(Res.string.action_cancel),
+            onConfirm = {
+                showSwitchEngineConfirm = false
+                switchPlaybackEngine()
+            },
+            onDismiss = { showSwitchEngineConfirm = false },
+        )
+    }
 }
 
 /** How long Starting a party may wait for the coordinator to answer before the panel calls it failed. */

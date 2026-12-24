@@ -65,7 +65,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.isDesktop
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioBackButton
+import com.nuvio.app.core.ui.NuvioDesktopAnimation
 import com.nuvio.app.core.ui.NuvioToastHost
+import com.nuvio.app.core.ui.nuvioFocusBorder
+import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.features.membership.CosmeticEntitlement
 import com.nuvio.app.features.settings.MemberBrandWordmark
 import kotlinx.coroutines.delay
@@ -83,11 +86,18 @@ fun ProfileSelectionScreen(
     activeProfileIndex: Int? = null,
     contentVisible: Boolean = true,
     modifier: Modifier = Modifier,
+    startupUnlockProfileIndex: Int? = null,
 ) {
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var pinDialogProfile by remember { mutableStateOf<NuvioProfile?>(null) }
     var isEditMode by remember { mutableStateOf(false) }
+
+    LaunchedEffect(startupUnlockProfileIndex) {
+        if (startupUnlockProfileIndex != null && interactionEnabled && !isEditMode) {
+            pinDialogProfile = profileState.profiles.find { it.profileIndex == startupUnlockProfileIndex && it.pinEnabled }
+        }
+    }
     var hoveredProfileIndex by remember { mutableStateOf<Int?>(null) }
 
     val titleAlpha = remember { Animatable(0f) }
@@ -304,6 +314,7 @@ fun ProfileSelectionScreen(
                             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
                             shape = RoundedCornerShape(24.dp),
                         )
+                        .nuvioFocusBorder(RoundedCornerShape(24.dp))
                         .clickable(enabled = interactionEnabled) { isEditMode = !isEditMode }
                         .padding(horizontal = 24.dp, vertical = 10.dp),
                 ) {
@@ -329,6 +340,7 @@ fun ProfileSelectionScreen(
                 onClick = onBack,
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    .padding(LocalVerticalBarPadding.current)
                     .padding(start = 16.dp, top = statusBarTop + 8.dp),
             )
         }
@@ -420,6 +432,7 @@ private fun ProfileAvatarCard(
                     Modifier
                 },
             )
+            .nuvioFocusBorder(RoundedCornerShape(20.dp))
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -465,6 +478,7 @@ private fun ProfileAvatarCard(
                         contentDescription = avatarItem?.displayName ?: profile.name,
                         modifier = Modifier.size(100.dp).clip(CircleShape),
                         contentScale = ContentScale.Crop,
+                        desktopAnimation = NuvioDesktopAnimation.Always,
                     )
                 } else if (profile.name.isNotBlank()) {
                     Text(
@@ -570,6 +584,7 @@ private fun AddProfileCard(
                 translationY = animOffset.value
             }
             .clip(RoundedCornerShape(20.dp))
+            .nuvioFocusBorder(RoundedCornerShape(20.dp))
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,

@@ -26,7 +26,7 @@ internal data class PlayerScreenArgs(
     val pauseDescription: String?,
     val onBack: PlayerBackRequest,
     val onSystemBackHandlerChanged: (handler: (() -> Unit)?) -> Unit = {},
-    val onOpenInExternalPlayer: ((ExternalPlayerPlaybackRequest) -> Unit)?,
+    val onOpenInExternalPlayer: ((ExternalPlayerPlaybackRequest) -> Boolean)?,
     val onOpenExternalUrl: ((String) -> Unit)?,
     val onFatalPlaybackError: (() -> Unit)? = null,
     val onPlaybackStarted: (() -> Unit)? = null,
@@ -77,8 +77,11 @@ internal data class PlayerScreenArgs(
      * Gates "Prefer built-in subtitles", which must leave a hand-picked source alone.
      */
     val automaticSourceSelection: Boolean = false,
+    val subtitleExtras: SubtitleRequestExtras? = null,
     val launchId: Long? = null,
     val sourceFilename: String? = null,
     val onOpenPartyMedia: (PartyMedia) -> Unit = {},
     val stream: com.nuvio.app.features.streams.StreamItem? = null,
+    val sourceFromLinkCache: Boolean = false,
+    val sourceAutoSelected: Boolean = false,
 )

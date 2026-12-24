@@ -1,5 +1,7 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.controller.audio.ControllerSoundSettings
+import com.nuvio.app.controller.controllerInputEnabled
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -31,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.Modifier
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,6 +66,7 @@ import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.STREAM_AUTO_PLAY_TIMEOUT_VALUES
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginsUiState
+import com.nuvio.app.features.calendar.CalendarRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySource
@@ -259,6 +261,44 @@ internal fun LazyListScope.advancedSettingsContent(
             }
         }
     }
+    if (ControllerSoundSettings.isSupported) {
+        item {
+            val soundsEnabledFlow = remember {
+                ControllerSoundSettings.ensureLoaded()
+                ControllerSoundSettings.enabled
+            }
+            val soundsEnabled by soundsEnabledFlow.collectAsStateWithLifecycle()
+
+            SettingsSection(
+                title = stringResource(Res.string.settings_advanced_section_controller),
+                isTablet = isTablet,
+            ) {
+                SettingsGroup(isTablet = isTablet) {
+                    if (isDesktop) {
+                        var inputEnabled by remember { mutableStateOf(controllerInputEnabled) }
+                        SettingsSwitchRow(
+                            title = stringResource(Res.string.settings_advanced_controller_input),
+                            description = stringResource(Res.string.settings_advanced_controller_input_description),
+                            checked = inputEnabled,
+                            isTablet = isTablet,
+                            onCheckedChange = {
+                                controllerInputEnabled = it
+                                inputEnabled = it
+                            },
+                        )
+                        SettingsGroupDivider(isTablet = isTablet)
+                    }
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_advanced_controller_sounds),
+                        description = stringResource(Res.string.settings_advanced_controller_sounds_description),
+                        checked = soundsEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = ControllerSoundSettings::setEnabled,
+                    )
+                }
+            }
+        }
+    }
     item {
         SettingsSection(
             title = stringResource(Res.string.settings_advanced_section_cache),
@@ -279,6 +319,9 @@ internal fun LazyListScope.advancedSettingsContent(
                         if (!cleared) {
                             ContinueWatchingEnrichmentCache.clearAll(ProfileRepository.activeProfileId)
                             cleared = true
+                            scope.launch {
+                                CalendarRepository.expireAll()
+                            }
                             scope.launch {
                                 WatchProgressRepository.clearLocalAndForceSnapshotRefreshFromServer(
                                     ProfileRepository.activeProfileId,
@@ -632,6 +675,14 @@ private fun AdvancedPlaybackSections(isTablet: Boolean) {
                         checked = autoPlayPlayerSettings.nvidiaRtxSuperResolutionEnabled,
                         isTablet = isTablet,
                         onCheckedChange = PlayerSettingsRepository::setNvidiaRtxSuperResolutionEnabled,
+                    )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_playback_nvidia_rtx_hdr),
+                        description = stringResource(Res.string.settings_playback_nvidia_rtx_hdr_desc),
+                        checked = autoPlayPlayerSettings.nvidiaRtxHdrEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = PlayerSettingsRepository::setNvidiaRtxHdrEnabled,
                     )
                 }
             }

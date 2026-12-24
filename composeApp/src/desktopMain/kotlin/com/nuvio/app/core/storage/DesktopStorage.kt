@@ -24,7 +24,11 @@ internal object DesktopStorage {
     }
 
     val cacheDir: Path by lazy {
-        resolveCacheDir().also { Files.createDirectories(it) }
+        runCatching { resolveCacheDir().also { Files.createDirectories(it) } }
+            .getOrElse {
+                Paths.get(System.getProperty("java.io.tmpdir")).resolve("nuvio-cache")
+                    .also { Files.createDirectories(it) }
+            }
     }
 
     fun store(name: String): Store = synchronized(stores) {
@@ -99,15 +103,18 @@ internal object DesktopStorage {
     private fun resolveCacheDir(): Path {
         val osName = System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT)
         val userHome = Paths.get(System.getProperty("user.home").orEmpty())
+        // Same split as [resolveAppDataDir]: official Nuvio, Nuvio Z and its debug build each keep their own.
+        val directoryName = if (AppVersionConfig.DESKTOP_DEBUG_CHANNEL) "Nuvio Z Debug" else "Nuvio Z"
+        val linuxDirectoryName = if (AppVersionConfig.DESKTOP_DEBUG_CHANNEL) "nuvio-z-debug" else "nuvio-z"
         return when {
-            osName.contains("mac") -> userHome.resolve("Library/Caches/Nuvio")
+            osName.contains("mac") -> userHome.resolve("Library/Caches/$directoryName")
             osName.contains("win") -> {
                 val localAppData = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
-                (localAppData?.let(Paths::get) ?: userHome.resolve("AppData/Local")).resolve("Nuvio/Cache")
+                (localAppData?.let(Paths::get) ?: userHome.resolve("AppData/Local")).resolve("$directoryName/Cache")
             }
             else -> {
                 val xdgCache = System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() }
-                (xdgCache?.let(Paths::get) ?: userHome.resolve(".cache")).resolve("nuvio")
+                (xdgCache?.let(Paths::get) ?: userHome.resolve(".cache")).resolve(linuxDirectoryName)
             }
         }
     }
@@ -177,6 +184,16 @@ internal object DesktopStorage {
         fun remove(key: String) = synchronized(lock) {
             ensureLoaded()
             if (properties.remove(key) != null || !loaded) persist(setOf(key))
+        }
+
+        /** Removes every key of this store. */
+        fun clear() = synchronized(lock) {
+            ensureLoaded()
+            val keys = properties.stringPropertyNames()
+            if (keys.isNotEmpty()) {
+                properties.clear()
+                persist(keys)
+            }
         }
 
         fun removeAll(keys: Iterable<String>) = synchronized(lock) {

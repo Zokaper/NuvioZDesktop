@@ -1,8 +1,13 @@
 package com.nuvio.app.core.ui
 
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -20,6 +25,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import coil3.BitmapImage
 import coil3.Image
+import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -33,16 +39,20 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private const val MinCustomDownscaleRatio = 1.08f
-private const val MaxDesktopSourceSizePx = 1536
+internal const val MaxDesktopSourceSizePx = 1536
 private const val MaxScaledBitmapPixels = 1_250_000L
 
 // A queued scale is skipped once its card has not drawn for this long: it has left the screen.
 private const val ScaleWantedWindowNanos = 250_000_000L
 
-private val IsWindowsDesktop: Boolean =
+internal val IsWindowsDesktop: Boolean =
     System.getProperty("os.name")
         ?.startsWith("Windows", ignoreCase = true)
         ?: false
+
+private val AlwaysPlaying: () -> Boolean = { true }
+private val NeverPlaying: () -> Boolean = { false }
+private val NeverHovered: State<Boolean> = mutableStateOf(false)
 
 @Composable
 internal actual fun NuvioAsyncImage(
@@ -62,18 +72,31 @@ internal actual fun NuvioAsyncImage(
     filterQuality: FilterQuality?,
     clipToBounds: Boolean,
     desktopImageScaling: NuvioDesktopImageScaling,
+    imageLoader: ImageLoader?,
+    desktopAnimation: NuvioDesktopAnimation,
 ) {
+    // Hover tracking only exists for On hover, so the common case pays nothing for it.
+    val hoverSource = if (desktopAnimation == NuvioDesktopAnimation.OnHover) {
+        remember { MutableInteractionSource() }
+    } else {
+        null
+    }
+    val hovered: State<Boolean> = hoverSource?.collectIsHoveredAsState() ?: NeverHovered
+    val playing: () -> Boolean = when (desktopAnimation) {
+        NuvioDesktopAnimation.Always -> AlwaysPlaying
+        NuvioDesktopAnimation.OnHover -> remember(hovered) { { hovered.value } }
+        NuvioDesktopAnimation.Off -> NeverPlaying
+    }
+    val animated = desktopAnimation != NuvioDesktopAnimation.Off
+
     val context = LocalPlatformContext.current
-    val memoryCache = remember(context) { SingletonImageLoader.get(context).memoryCache }
+    val loader = imageLoader ?: SingletonImageLoader.get(context)
+    val memoryCache = remember(loader) { loader.memoryCache }
     val effectiveDesktopImageScaling = remember(desktopImageScaling) {
         if (IsWindowsDesktop) desktopImageScaling else NuvioDesktopImageScaling.Disabled
     }
-    val requestModel = remember(context, model, effectiveDesktopImageScaling) {
-        if (effectiveDesktopImageScaling == NuvioDesktopImageScaling.Disabled) {
-            model
-        } else {
-            model.withDesktopHighQualitySize(context)
-        }
+    val requestModel = remember(context, model, effectiveDesktopImageScaling, animated) {
+        model.withDesktopImageOptions(context, effectiveDesktopImageScaling, animated)
     }
     val transform: (AsyncImagePainter.State) -> AsyncImagePainter.State = remember(
         placeholder,
@@ -81,6 +104,7 @@ internal actual fun NuvioAsyncImage(
         fallback,
         effectiveDesktopImageScaling,
         memoryCache,
+        playing,
     ) {
         { state ->
             when (state) {
@@ -88,13 +112,17 @@ internal actual fun NuvioAsyncImage(
                     placeholder?.let { state.copy(painter = it) } ?: state
                 }
                 is AsyncImagePainter.State.Success -> {
-                    state.result.image.toScaledBitmapPainter(
-                        desktopImageScaling = effectiveDesktopImageScaling,
-                        memoryCache = memoryCache,
-                        memoryCacheKey = state.result.memoryCacheKey,
-                    )
-                        ?.let { state.copy(painter = it) }
-                        ?: state
+                    val image = state.result.image
+                    val painter = if (image is AnimatedSkiaImage) {
+                        image.painter(playing)
+                    } else {
+                        image.toScaledBitmapPainter(
+                            desktopImageScaling = effectiveDesktopImageScaling,
+                            memoryCache = memoryCache,
+                            memoryCacheKey = state.result.memoryCacheKey,
+                        )
+                    }
+                    painter?.let { state.copy(painter = it) } ?: state
                 }
                 is AsyncImagePainter.State.Error -> {
                     val fallbackPainter = if (state.result.throwable is NullRequestDataException) {
@@ -125,8 +153,9 @@ internal actual fun NuvioAsyncImage(
 
     AsyncImage(
         model = requestModel,
+        imageLoader = loader,
         contentDescription = contentDescription,
-        modifier = modifier,
+        modifier = if (hoverSource != null) modifier.hoverable(hoverSource) else modifier,
         transform = transform,
         onState = onState,
         alignment = alignment,
@@ -138,19 +167,28 @@ internal actual fun NuvioAsyncImage(
     )
 }
 
-private fun Any?.withDesktopHighQualitySize(context: PlatformContext): Any? {
+/**
+ * Prepares the request. Animated playback is opt-in; the memory-cache key records it so an animated and a
+ * still copy of one URL never share an entry.
+ *
+ * Every scaled image is decoded large and shrunk by [ScaledBitmapPainter], cards included: upstream's 640 px
+ * card decode leaves the last step to Coil's nearest-neighbour downsampling, which is what this avoids.
+ */
+private fun Any?.withDesktopImageOptions(
+    context: PlatformContext,
+    desktopImageScaling: NuvioDesktopImageScaling,
+    animated: Boolean,
+): Any? {
     if (this == null) return null
+    if (desktopImageScaling == NuvioDesktopImageScaling.Disabled && !animated) return this
 
-    return if (this is ImageRequest) {
-        newBuilder()
-            .size(MaxDesktopSourceSizePx)
-            .build()
-    } else {
-        ImageRequest.Builder(context)
-            .data(this)
-            .size(MaxDesktopSourceSizePx)
-            .build()
+    val builder = if (this is ImageRequest) newBuilder() else ImageRequest.Builder(context).data(this)
+    if (desktopImageScaling != NuvioDesktopImageScaling.Disabled) builder.size(MaxDesktopSourceSizePx)
+    if (animated) {
+        builder.extras[NuvioAnimatedImageKey] = true
+        builder.memoryCacheKeyExtra("nuvio.animated", "true")
     }
+    return builder.build()
 }
 
 private fun Image.toScaledBitmapPainter(

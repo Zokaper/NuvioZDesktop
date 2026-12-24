@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.nuvio.app.features.streams.StreamBadge
 
 interface PlayerEngineController {
     val playbackEngine: AndroidPlaybackEngine? get() = null
@@ -42,8 +43,12 @@ interface PlayerEngineController {
 
     /** Opens the current source again at [positionMs], after a failure that was not its fault. */
     fun reopen(positionMs: Long, playWhenReady: Boolean) = retry()
+    /** Reloads the current stream with the audio track disabled (e.g. missing ClearKey audio key). */
+    fun playWithoutAudio() {}
     fun setPlaybackSpeed(speed: Float)
     fun setMuted(muted: Boolean) {}
+    /** Adjusts output volume by [deltaFraction] on a 0..1 scale; true when the platform applied it. */
+    fun adjustVolumeBy(deltaFraction: Float): Boolean = false
     fun getAudioTracks(): List<AudioTrack>
     fun getSubtitleTracks(): List<SubtitleTrack>
     fun applyAudioLanguagePreferences(languages: List<String>)
@@ -61,7 +66,26 @@ interface PlayerEngineController {
         hasActiveSubtitle: Boolean,
         useCustomSubtitles: Boolean = false,
     ) {}
+    fun setSubtitleVisible(visible: Boolean) {}
     fun setSubtitleDelayMs(delayMs: Int) {}
+    val supportsAssStyleCustomization: Boolean get() = false
+    val rendersAssNatively: Boolean get() = false
+    /** Whether [setAudioDelayMs] has an effect; the player hides the audio delay control otherwise. */
+    val supportsAudioDelay: Boolean get() = false
+    /** Plays the audio [delayMs] later than the video; negative values play it earlier. */
+    fun setAudioDelayMs(delayMs: Int) {}
+    /** Whether [setAudioAmplificationDb] has an effect; the player hides the amplification control otherwise. */
+    val supportsAudioAmplification: Boolean get() = false
+    /** Boosts the audio by [db] decibels, from 0 (off) to [AUDIO_AMPLIFICATION_MAX_DB]. */
+    fun setAudioAmplificationDb(db: Int) {}
+    /** Whether the audio playing now goes through a downmix whose center level [setCenterMixLevelDb] changes. */
+    fun isCenterMixActive(): Boolean = false
+    /** Center channel level in the downmix, from [CENTER_MIX_LEVEL_MIN_DB] to [CENTER_MIX_LEVEL_MAX_DB]. */
+    fun setCenterMixLevelDb(db: Int) {}
+    /** Whether [setNightMode] has an effect; the player hides the night mode control otherwise. */
+    val supportsNightMode: Boolean get() = false
+    /** Lifts dialogue and quiet sounds by the [mode]'s level; [NightMode.OFF] leaves the audio as mixed. */
+    fun setNightMode(mode: NightMode) {}
     fun configureIosVideoOutput(settings: PlayerSettingsUiState) {}
     fun updateNowPlayingMetadata(info: PlayerNowPlayingInfo) {}
     fun clearNowPlayingInfo() {}
@@ -75,6 +99,8 @@ interface PlayerEngineController {
     }
 
     suspend fun getMediaInfo(): PlayerMediaInfo = PlayerMediaInfo()
+    /** The loaded file's chapters, unsorted; empty when the engine cannot read them. */
+    suspend fun getChapters(): List<PlayerChapter> = emptyList()
 }
 
 enum class PlayerControlsAction {
@@ -112,6 +138,30 @@ data class PlayerOpeningFact(val label: String, val value: String)
 /** Z: one button on the error screen. [id] is a `PlaybackProblemAction` name. */
 data class PlaybackProblemButton(val id: String, val label: String)
 
+data class PlayerControlSubtitleFont(
+    val id: String,
+    val label: String,
+)
+
+data class PlayerControlChapter(
+    val startMs: Long,
+    val title: String,
+)
+
+data class PlayerControlInfoItem(
+    val label: String,
+    val value: String,
+)
+
+data class PlayerControlInfoSection(
+    val title: String,
+    val logo: String? = null,
+    val name: String? = null,
+    val subtitle: String? = null,
+    val description: String? = null,
+    val items: List<PlayerControlInfoItem> = emptyList(),
+)
+
 data class PlayerControlsState(
     val title: String = "",
     val episodeText: String = "",
@@ -138,6 +188,10 @@ data class PlayerControlsState(
     val pauseLabel: String = "Pause",
     val closeLabel: String = "Close player",
     val mutedLabel: String = "",
+    val muteLabel: String = "Mute",
+    val unmuteLabel: String = "Unmute",
+    val showRemainingTimeLabel: String = "Show remaining time",
+    val showElapsedTimeLabel: String = "Show elapsed time",
     val volumeLevelLabelFormat: String = "",
     val lockLabel: String = "Lock player controls",
     val unlockLabel: String = "Unlock player controls",
@@ -186,10 +240,10 @@ data class PlayerControlsState(
     val subtitleBuiltInTabLabel: String = "Built-in",
     val subtitleAddonsTabLabel: String = "Addons",
     val subtitleStyleTabLabel: String = "Style",
-    val customSubtitleStyleLabel: String = "Use custom styling",
+    val customSubtitleStyleLabel: String = "Customize ASS/SSA styling",
     val forcedLabel: String = "Forced",
     val noneLabel: String = "None",
-    val fetchSubtitlesLabel: String = "Tap to fetch subtitles",
+    val noSubtitlesLabel: String = "No subtitles found",
     val subtitleDelayLabel: String = "Subtitle Delay",
     val resetLabel: String = "Reset",
     val autoSyncLabel: String = "Auto Sync",
@@ -204,6 +258,19 @@ data class PlayerControlsState(
     val colorLabel: String = "Color",
     val textOpacityLabel: String = "Text Opacity",
     val outlineColorLabel: String = "Outline Color",
+    val fontLabel: String = "Font",
+    val backgroundColorLabel: String = "Background Color",
+    val backgroundOpacityLabel: String = "Background opacity",
+    val fontImportLabel: String = "Import font",
+    val fontImportHint: String = "",
+    val fontImportError: String = "",
+    val doneLabel: String = "Done",
+    val fontRemoveLabel: String = "Remove {name}",
+    val subtitleFontImportFailed: Boolean = false,
+    val shadowLabel: String = "Drop shadow",
+    val shadowOpacityLabel: String = "Shadow opacity",
+    val shadowSizeLabel: String = "Shadow size",
+    val subtitleFonts: List<PlayerControlSubtitleFont> = emptyList(),
     val noSubtitleLinesFoundLabel: String = "No subtitle lines found",
     val resetDefaultsLabel: String = "Reset Defaults",
     val onLabel: String = "On",
@@ -298,6 +365,7 @@ data class PlayerControlsState(
     val nextEpisodeStatus: String = "",
     val nextEpisodeActionLabel: String = "Play",
     val nextEpisodePlayable: Boolean = false,
+    val nextEpisodeExitLabel: String = "",
     val showSubmitIntro: Boolean = false,
     val showVideoSettings: Boolean = false,
     val showWatchTogether: Boolean = false,
@@ -334,7 +402,8 @@ data class PlayerControlsState(
     val isLoadingAddonSubtitles: Boolean = false,
     val selectedAddonSubtitleId: String = "",
     val useCustomSubtitles: Boolean = false,
-    val customSubtitleStylingEnabled: Boolean = true,
+    val showCustomSubtitleStyleToggle: Boolean = false,
+    val customSubtitleStylingEnabled: Boolean = false,
     val subtitleStyle: SubtitleStyleState = SubtitleStyleState.DEFAULT,
     val subtitleDelayMs: Int = 0,
     val hasSelectedAddonSubtitle: Boolean = false,
@@ -348,6 +417,18 @@ data class PlayerControlsState(
     val notificationMessage: String = "",
     val notificationToken: Long = 0L,
     val party: PlayerControlPartyState = PlayerControlPartyState(),
+    val badges: List<StreamBadge> = emptyList(),
+    val chapters: List<PlayerControlChapter> = emptyList(),
+    val chapterTitleEnabled: Boolean = true,
+    val chaptersLabel: String = "Chapters",
+    val chaptersPanelTitle: String = "Chapters",
+    val chapterRemainingTemplate: String = "{time} left",
+    val autoSyncedLabel: String = "Auto synced",
+    val subtitleSyncState: String = "",
+    val subtitleSyncStateLabel: String = "",
+    val subtitleSyncStatusTitle: String = "Auto sync status",
+    val streamInfoLabel: String = "Stream info",
+    val streamInfoSections: List<PlayerControlInfoSection> = emptyList(),
 )
 
 data class PlayerControlFilterItem(
@@ -428,7 +509,9 @@ data class PlayerControlSubtitleOptionItem(
     val sourceLabel: String = "",
     val title: String = "",
     val metadata: String = "",
+    val formatBadge: String = "",
     val isSelected: Boolean = false,
+    val isAutoSynced: Boolean = false,
 )
 
 data class PlayerControlSubtitleCueItem(
@@ -473,12 +556,15 @@ expect fun PlatformPlayerSurface(
     sourceAudioUrl: String? = null,
     sourceHeaders: Map<String, String> = emptyMap(),
     sourceResponseHeaders: Map<String, String> = emptyMap(),
+    // ClearKey DRM pairs (`kid:key,kid:key`, hex) of the stream, or null.
+    clearKeys: String? = null,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList(),
     streamType: String? = null,
     useYoutubeChunkedPlayback: Boolean = false,
     modifier: Modifier = Modifier,
     playWhenReady: Boolean = true,
     initialPositionMs: Long? = null,
+    initialProgressFraction: Float? = null,
     initialPositionRequestKey: String? = null,
     resizeMode: PlayerResizeMode = PlayerResizeMode.Fit,
     playbackEngine: AndroidPlaybackEngine? = null,

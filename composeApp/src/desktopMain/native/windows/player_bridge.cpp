@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <clocale>
 #include <cmath>
 #include <condition_variable>
 #include <cctype>
@@ -53,19 +54,17 @@ typedef enum mpv_event_id {
     MPV_EVENT_START_FILE = 6,
     MPV_EVENT_END_FILE = 7,
     MPV_EVENT_FILE_LOADED = 8,
+    MPV_EVENT_VIDEO_RECONFIG = 17,
     MPV_EVENT_PLAYBACK_RESTART = 21,
 } mpv_event_id;
 
-typedef struct mpv_event {
-    mpv_event_id event_id;
-    int error;
-    uint64_t reply_userdata;
-    void *data;
-} mpv_event;
+typedef enum mpv_end_file_reason {
+    MPV_END_FILE_REASON_ERROR = 4,
+} mpv_end_file_reason;
 
 // Leading fields only; mpv appends to these structs and never reorders them.
 typedef struct mpv_event_end_file {
-    int reason;
+    mpv_end_file_reason reason;
     int error;
 } mpv_event_end_file;
 
@@ -73,10 +72,16 @@ typedef struct mpv_event_log_message {
     const char *prefix;
     const char *level;
     const char *text;
+    int log_level;
 } mpv_event_log_message;
-}
 
-constexpr int MPV_END_FILE_REASON_ERROR = 4;
+typedef struct mpv_event {
+    mpv_event_id event_id;
+    int error;
+    uint64_t reply_userdata;
+    void *data;
+} mpv_event;
+}
 
 namespace {
 
@@ -86,6 +91,7 @@ constexpr UINT_PTR NUVIO_TIMER_ID = 0x4E50;
 // How long the container may stay parked waiting for the controls page's first paint before it
 // is shown regardless. A page that errors must never be able to hide the video permanently.
 constexpr ULONGLONG NUVIO_CONTAINER_PROMOTE_FALLBACK_MS = 2000;
+constexpr int MPV_LOG_LEVEL_ERROR = 20;
 
 // Caps on waiting for the player's own UI thread during teardown. Exceeding these means that
 // thread is wedged; shutdown gives up rather than blocking the caller forever.
@@ -629,9 +635,7 @@ struct MpvApi {
         freeValue = loadSymbol<mpv_free_fn>("mpv_free");
         waitEvent = loadSymbol<mpv_wait_event_fn>("mpv_wait_event");
         wakeup = loadSymbol<mpv_wakeup_fn>("mpv_wakeup");
-        // Optional on purpose: diagnostics must never be the reason a player fails to load.
-        requestLogMessages = reinterpret_cast<mpv_request_log_messages_fn>(
-            GetProcAddress(library, "mpv_request_log_messages"));
+        requestLogMessages = loadSymbol<mpv_request_log_messages_fn>("mpv_request_log_messages");
     }
 
     template <typename T>
@@ -907,6 +911,7 @@ void stopWebView2Warmup() {
 }
 
 class WindowsMpvWebPlayer : public std::enable_shared_from_this<WindowsMpvWebPlayer> {
+    bool audioErrorSeen = false;
     struct InitializationState {
         std::mutex mutex;
         std::condition_variable cv;
@@ -915,6 +920,11 @@ class WindowsMpvWebPlayer : public std::enable_shared_from_this<WindowsMpvWebPla
     };
 
 public:
+    // ClearKey keys for FFmpeg's DASH/MP4/HLS demuxers (see clearKeyLavfOptions), set before
+    // initialize() starts the UI thread that reads it. Never logged.
+    std::string lavfOptions;
+    float initialProgressFraction = 0.0f;
+
     void initialize(
         HWND host,
         const std::string &sourceUrl,
@@ -925,8 +935,10 @@ public:
         JavaVM *vm,
         int decoderPriority,
         bool nvidiaRtxSuperResolutionEnabled,
+        bool nvidiaRtxHdrEnabled,
         jobject sink,
-        jmethodID method
+        jmethodID method,
+        jmethodID logMethodId
     ) {
         if (!host || !IsWindow(host)) {
             throw std::runtime_error("Unable to resolve the AWT host HWND for native playback.");
@@ -935,13 +947,14 @@ public:
         javaVm = vm;
         eventSink = sink;
         eventMethod = method;
+        logMethod = logMethodId;
         hostHwnd = host;
 
         auto initState = std::make_shared<InitializationState>();
         auto self = shared_from_this();
         uiThread = std::thread(
-            [self, sourceUrl, headerLines, playWhenReady, initialPositionMs, controlsUrl, decoderPriority, nvidiaRtxSuperResolutionEnabled, initState]() {
-                self->runNativeUiThread(sourceUrl, headerLines, playWhenReady, initialPositionMs, controlsUrl, decoderPriority, nvidiaRtxSuperResolutionEnabled, initState);
+            [self, sourceUrl, headerLines, playWhenReady, initialPositionMs, controlsUrl, decoderPriority, nvidiaRtxSuperResolutionEnabled, nvidiaRtxHdrEnabled, initState]() {
+                self->runNativeUiThread(sourceUrl, headerLines, playWhenReady, initialPositionMs, controlsUrl, decoderPriority, nvidiaRtxSuperResolutionEnabled, nvidiaRtxHdrEnabled, initState);
             }
         );
 
@@ -961,8 +974,8 @@ public:
     static void joinOrDetach(std::thread &thread) {
         if (!thread.joinable()) return;
         auto finished = std::make_shared<std::atomic_bool>(false);
-        std::thread waiter([&thread, finished]() {
-            thread.join();
+        std::thread waiter([worker = std::move(thread), finished]() mutable {
+            worker.join();
             finished->store(true);
         });
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kShutdownJoinTimeoutMs);
@@ -1030,6 +1043,7 @@ public:
             eventSink = nullptr;
         }
         eventMethod = nullptr;
+        logMethod = nullptr;
         javaVm = nullptr;
     }
 
@@ -1178,19 +1192,15 @@ public:
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
         std::string seconds = std::to_string((double)positionMs / 1000.0);
-        const char *command[] = {"seek", seconds.c_str(), "absolute+keyframes", nullptr};
+        const char *command[] = {"seek", seconds.c_str(), "absolute+exact", nullptr};
         mpvApi().command(mpv, command);
     }
 
     // Watch Together's corrective seek, and only that.
     //
-    // The seek above is `keyframes` under `hr-seek=no`, which lands on the nearest *earlier*
-    // keyframe - eight or nine seconds early on a long-GOP release. That is the right trade for a
-    // scrub or a ten second skip, where the cost of decoding up to the target is paid for a
-    // position nobody measures. It is fatal for a party: the correction is measured against where
-    // the guest actually is, so a seek that lands seconds short is re-measured as the same gap and
-    // seeked for again, and the guest never converges. `exact` costs the decode; a party is the one
-    // caller that needs the frame it asked for.
+    // The same precision as every seek since upstream 0.1.45, kept as its own entry point: a party
+    // measures the correction against where the guest actually is, so a seek that lands on an earlier
+    // keyframe is seen as the same gap and seeked for again, and the guest never converges.
     void seekToMillisecondsExact(long long positionMs) {
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
@@ -1203,7 +1213,7 @@ public:
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
         std::string seconds = std::to_string((double)offsetMs / 1000.0);
-        const char *command[] = {"seek", seconds.c_str(), "relative+keyframes", nullptr};
+        const char *command[] = {"seek", seconds.c_str(), "relative+exact", nullptr};
         mpvApi().command(mpv, command);
     }
 
@@ -1424,6 +1434,10 @@ public:
         return true;
     }
 
+    std::string mpvStringProperty(const char *name) {
+        return stringProperty(name, "");
+    }
+
     std::string audioTracksJson() {
         // The demuxer can expose tracks before mpv can switch the active audio.
         return audioTracksReady.load() ? tracksJsonForType("audio") : "[]";
@@ -1436,8 +1450,19 @@ public:
     void selectAudioTrackId(int trackId) {
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
+        if (trackId < 0) {
+            mpvApi().setPropertyString(mpv, "aid", "no");
+            return;
+        }
         int64_t id = trackId;
         mpvApi().setProperty(mpv, "aid", MPV_FORMAT_INT64, &id);
+    }
+
+    void setAudioLanguages(const std::string &languages) {
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        if (!mpv) return;
+        mpvApi().setPropertyString(mpv, "alang", languages.c_str());
+        mpvApi().setPropertyString(mpv, "aid", "auto");
     }
 
     void selectSubtitleTrackId(int trackId) {
@@ -1470,12 +1495,34 @@ public:
         }
     }
 
+    void setSubtitleVisible(bool visible) {
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        if (!mpv) return;
+        mpvApi().setPropertyString(mpv, "sub-visibility", visible ? "yes" : "no");
+    }
+
     void setSubtitleDelayMs(int delayMs) {
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
         int clamped = std::max(-60000, std::min(60000, delayMs));
         double delaySeconds = (double)clamped / 1000.0;
         mpvApi().setProperty(mpv, "sub-delay", MPV_FORMAT_DOUBLE, &delaySeconds);
+    }
+
+    void applySubtitleAppearance(
+        const std::string &font,
+        const std::string &fontsDir,
+        const std::string &shadowColor,
+        double shadowOffset,
+        double shadowBlur
+    ) {
+        if (!fontsDir.empty()) setStringProperty("sub-fonts-dir", fontsDir);
+        setStringProperty("sub-font", font);
+        setStringProperty("sub-shadow-color", shadowColor);
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        if (!mpv) return;
+        mpvApi().setProperty(mpv, "sub-shadow-offset", MPV_FORMAT_DOUBLE, &shadowOffset);
+        mpvApi().setProperty(mpv, "sub-blur", MPV_FORMAT_DOUBLE, &shadowBlur);
     }
 
     void applySubtitleStyle(
@@ -1489,71 +1536,56 @@ public:
         bool useLibass,
         bool stripSdh
     ) {
-        double size = std::max(18.0, std::min(96.0, fontSize));
+        std::lock_guard<std::mutex> styleLock(subtitleStyleMutex);
+        double size = std::max(18.0, std::min(120.0, fontSize));
         int64_t position = std::max(0, std::min(150, subPos));
-        double scale = useLibass ? size / 54.0 : 1.0;
         double outline = std::max(0.0, std::min(8.0, outlineSize));
         std::string resolvedTextColor = textColor.empty() ? "#FFFFFFFF" : textColor;
         std::string resolvedBackgroundColor = backgroundColor.empty() ? "#00000000" : backgroundColor;
         std::string resolvedOutlineColor = outlineColor.empty() ? "#FF000000" : outlineColor;
 
-        bool modeChanged = !hasAppliedSubtitleStyle || appliedSubtitleUseLibass != useLibass;
-        bool sizeChanged = !hasAppliedSubtitleStyle || appliedSubtitleFontSize != size;
-        bool positionChanged = !hasAppliedSubtitleStyle || appliedSubtitlePosition != position;
-        bool boldChanged = !hasAppliedSubtitleStyle || appliedSubtitleBold != bold;
-        bool textColorChanged = !hasAppliedSubtitleStyle || appliedSubtitleTextColor != resolvedTextColor;
-        bool backgroundColorChanged =
-            !hasAppliedSubtitleStyle || appliedSubtitleBackgroundColor != resolvedBackgroundColor;
-        bool outlineColorChanged =
-            !hasAppliedSubtitleStyle || appliedSubtitleOutlineColor != resolvedOutlineColor;
-        bool outlineSizeChanged = !hasAppliedSubtitleStyle || appliedSubtitleOutlineSize != outline;
-        bool stripSdhChanged = !hasAppliedSubtitleStyle || appliedSubtitleStripSdh != stripSdh;
+        bool firstApply = !hasAppliedSubtitleStyle;
+        bool modeChanged = firstApply || appliedSubtitleUseLibass != useLibass;
+        bool sizeChanged = firstApply || appliedSubtitleFontSize != size;
+        bool boldChanged = firstApply || appliedSubtitleBold != bold;
+        bool textColorChanged = firstApply || appliedSubtitleTextColor != resolvedTextColor;
+        bool backgroundColorChanged = firstApply || appliedSubtitleBackgroundColor != resolvedBackgroundColor;
+        bool outlineColorChanged = firstApply || appliedSubtitleOutlineColor != resolvedOutlineColor;
+        bool outlineSizeChanged = firstApply || appliedSubtitleOutlineSize != outline;
+        bool stripSdhChanged = firstApply || appliedSubtitleStripSdh != stripSdh;
 
-        if (modeChanged) {
-            setStringProperty("sub-ass-override", useLibass ? "scale" : "force");
-        }
-        if (modeChanged || (!useLibass && boldChanged)) {
+        appliedSubtitleUseLibass = useLibass;
+        appliedSubtitleBold = bold;
+        appliedSubtitleFontSize = size;
+        appliedSubtitleRawPosition = position;
+        hasAppliedSubtitleStyle = true;
+
+        bool assModeChanged = syncSubtitleTrackOverrideLocked(firstApply);
+
+        if (firstApply || sizeChanged || assModeChanged) {
             std::lock_guard<std::mutex> lock(mpvMutex);
             if (!mpv) return;
-            const char *styleOverridesCommand[] = {
-                "change-list",
-                "sub-ass-style-overrides",
-                useLibass ? "clr" : "set",
-                useLibass ? "" : (bold ? "Bold=1" : "Bold=0"),
-                nullptr,
-            };
-            mpvApi().command(mpv, styleOverridesCommand);
-        }
-        if (modeChanged || sizeChanged || positionChanged) {
-            std::lock_guard<std::mutex> lock(mpvMutex);
-            if (!mpv) return;
-            if (modeChanged || sizeChanged) {
-                mpvApi().setProperty(mpv, "sub-scale", MPV_FORMAT_DOUBLE, &scale);
                 mpvApi().setProperty(mpv, "sub-font-size", MPV_FORMAT_DOUBLE, &size);
             }
-            if (modeChanged || positionChanged) {
-                mpvApi().setProperty(mpv, "sub-pos", MPV_FORMAT_INT64, &position);
-            }
-        }
 
-        if (!useLibass) {
-            if (modeChanged || textColorChanged) {
+        {
+            if (modeChanged || assModeChanged || textColorChanged) {
                 setStringProperty("sub-color", resolvedTextColor);
             }
-            if (modeChanged || backgroundColorChanged) {
+            if (modeChanged || assModeChanged || backgroundColorChanged) {
                 setStringProperty("sub-back-color", resolvedBackgroundColor);
                 setStringProperty(
                     "sub-border-style",
-                    resolvedBackgroundColor.rfind("#00", 0) == 0 ? "outline-and-shadow" : "opaque-box"
+                    resolvedBackgroundColor.rfind("#00", 0) == 0 ? "outline-and-shadow" : "background-box"
                 );
             }
-            if (modeChanged || outlineColorChanged) {
+            if (modeChanged || assModeChanged || outlineColorChanged) {
                 setStringProperty("sub-outline-color", resolvedOutlineColor);
             }
-            if (modeChanged || boldChanged) {
+            if (modeChanged || assModeChanged || boldChanged) {
                 setStringProperty("sub-bold", bold ? "yes" : "no");
             }
-            if (modeChanged || outlineSizeChanged) {
+            if (modeChanged || assModeChanged || outlineSizeChanged) {
                 std::lock_guard<std::mutex> lock(mpvMutex);
                 if (!mpv) return;
                 mpvApi().setProperty(mpv, "sub-outline-size", MPV_FORMAT_DOUBLE, &outline);
@@ -1564,19 +1596,71 @@ public:
             setStringProperty("sub-filter-sdh-harder", stripSdh ? "yes" : "no");
         }
 
-        hasAppliedSubtitleStyle = true;
-        appliedSubtitleUseLibass = useLibass;
         appliedSubtitleTextColor = resolvedTextColor;
         appliedSubtitleBackgroundColor = resolvedBackgroundColor;
         appliedSubtitleOutlineColor = resolvedOutlineColor;
         appliedSubtitleOutlineSize = outline;
-        appliedSubtitleBold = bold;
-        appliedSubtitleFontSize = size;
-        appliedSubtitlePosition = position;
         appliedSubtitleStripSdh = stripSdh;
     }
 
+    void syncSubtitleTrackOverride() {
+        std::lock_guard<std::mutex> styleLock(subtitleStyleMutex);
+        if (!hasAppliedSubtitleStyle) return;
+        syncSubtitleTrackOverrideLocked(false);
+    }
+
 private:
+    bool syncSubtitleTrackOverrideLocked(bool force) {
+        std::string subCodec = lowerCopy(trim(stringProperty("current-tracks/sub/codec", "")));
+        bool isAss = subCodec == "ass" || subCodec == "ssa";
+        double assScale = appliedSubtitleFontSize / 54.0;
+        std::string assOverride = !isAss
+            ? "no"
+            : (!appliedSubtitleUseLibass ? "force" : (std::abs(assScale - 1.0) <= 0.001 ? "no" : "scale"));
+        double effectiveScale = assOverride == "scale" ? assScale : 1.0;
+        int64_t effectivePosition = assOverride == "scale" ? 100 : appliedSubtitleRawPosition;
+        std::string styleOverride = assOverride == "force"
+            ? (appliedSubtitleBold ? "Bold=1" : "Bold=0")
+            : "";
+
+        bool overrideChanged = force || appliedSubtitleAssOverride != assOverride;
+        bool styleOverrideChanged = force || overrideChanged || appliedSubtitleAssStyleOverride != styleOverride;
+        bool scaleChanged = force || appliedSubtitleScale != effectiveScale;
+        bool positionChanged = force || appliedSubtitlePosition != effectivePosition;
+
+        if (overrideChanged) {
+            setStringProperty("sub-ass-override", assOverride);
+        }
+        if (styleOverrideChanged) {
+            std::lock_guard<std::mutex> lock(mpvMutex);
+            if (!mpv) return overrideChanged;
+            const char *styleOverridesCommand[] = {
+                "change-list",
+                "sub-ass-style-overrides",
+                styleOverride.empty() ? "clr" : "set",
+                styleOverride.empty() ? "" : styleOverride.c_str(),
+                nullptr
+            };
+            mpvApi().command(mpv, styleOverridesCommand);
+        }
+        if (scaleChanged || positionChanged) {
+            std::lock_guard<std::mutex> lock(mpvMutex);
+            if (!mpv) return overrideChanged;
+            if (scaleChanged) {
+                mpvApi().setProperty(mpv, "sub-scale", MPV_FORMAT_DOUBLE, &effectiveScale);
+            }
+            if (positionChanged) {
+                mpvApi().setProperty(mpv, "sub-pos", MPV_FORMAT_INT64, &effectivePosition);
+            }
+        }
+
+        appliedSubtitleTrackCodec = subCodec;
+        appliedSubtitleAssOverride = assOverride;
+        appliedSubtitleAssStyleOverride = styleOverride;
+        appliedSubtitleScale = effectiveScale;
+        appliedSubtitlePosition = effectivePosition;
+        return overrideChanged;
+    }
     HWND hostHwnd = nullptr;
     HWND containerHwnd = nullptr;
     bool containerPromoted = false;
@@ -1599,11 +1683,15 @@ private:
     mpv_handle *mpv = nullptr;
     std::thread eventThread;
     std::atomic_bool stopping = false;
+    bool rtxSuperResolution = false;
+    bool rtxHdr = false;
+    std::string appliedVideoFilter;
     std::atomic_bool shuttingDown = false;
     std::atomic_bool hwdecLogged = false;  // one-shot log for hwdec-current
     std::atomic_bool firstFrameRendered = false;
     std::atomic_bool audioTracksReady = false;
 
+    std::mutex subtitleStyleMutex;
     bool hasAppliedSubtitleStyle = false;
     bool appliedSubtitleUseLibass = false;
     std::string appliedSubtitleTextColor;
@@ -1612,12 +1700,18 @@ private:
     double appliedSubtitleOutlineSize = 0.0;
     bool appliedSubtitleBold = false;
     double appliedSubtitleFontSize = 0.0;
+    int64_t appliedSubtitleRawPosition = 90;
     int64_t appliedSubtitlePosition = 0;
+    double appliedSubtitleScale = 1.0;
+    std::string appliedSubtitleTrackCodec;
+    std::string appliedSubtitleAssOverride;
+    std::string appliedSubtitleAssStyleOverride;
     bool appliedSubtitleStripSdh = false;
 
     JavaVM *javaVm = nullptr;
     jobject eventSink = nullptr;
     jmethodID eventMethod = nullptr;
+    jmethodID logMethod = nullptr;
 
     std::atomic_bool controlsWebReady = false;
     std::atomic_bool layoutSubviewsPending = false;
@@ -1636,11 +1730,12 @@ private:
         std::string controlsUrl,
         int decoderPriority,
         bool nvidiaRtxSuperResolutionEnabled,
+        bool nvidiaRtxHdrEnabled,
         std::shared_ptr<InitializationState> initState
     ) {
         std::string failure;
         try {
-            initializeOnNativeUiThread(sourceUrl, headerLines, playWhenReady, initialPositionMs, controlsUrl, decoderPriority, nvidiaRtxSuperResolutionEnabled);
+            initializeOnNativeUiThread(sourceUrl, headerLines, playWhenReady, initialPositionMs, controlsUrl, decoderPriority, nvidiaRtxSuperResolutionEnabled, nvidiaRtxHdrEnabled);
         } catch (const std::exception &error) {
             failure = error.what();
             cleanupUiResources();
@@ -1671,7 +1766,8 @@ private:
         long long initialPositionMs,
         const std::string &controlsUrl,
         int decoderPriority,
-        bool nvidiaRtxSuperResolutionEnabled
+        bool nvidiaRtxSuperResolutionEnabled,
+        bool nvidiaRtxHdrEnabled
     ) {
         registerWindowClasses();
         uiThreadId = GetCurrentThreadId();
@@ -1738,7 +1834,7 @@ private:
         containerCreatedAtMs = GetTickCount64();
 
         startWebView(controlsUrl);
-        startMpv(sourceUrl, headerLines, playWhenReady, initialPositionMs, decoderPriority, nvidiaRtxSuperResolutionEnabled);
+        startMpv(sourceUrl, headerLines, playWhenReady, initialPositionMs, decoderPriority, nvidiaRtxSuperResolutionEnabled, nvidiaRtxHdrEnabled);
         layoutNativeSubviews();
         if (!SetTimer(messageHwnd, NUVIO_TIMER_ID, 500, nullptr)) {
             throw std::runtime_error("Unable to start native player timer.");
@@ -1933,26 +2029,37 @@ private:
         bool playWhenReady,
         long long initialPositionMs,
         int decoderPriority,
-        bool nvidiaRtxSuperResolutionEnabled
+        bool nvidiaRtxSuperResolutionEnabled,
+        bool nvidiaRtxHdrEnabled
     ) {
         MpvApi &api = mpvApi();
-        bool fastProfile = !nvidiaRtxSuperResolutionEnabled && unifiedMemoryGpu();
+        bool rtxVideoEnabled = nvidiaRtxSuperResolutionEnabled || nvidiaRtxHdrEnabled;
+        bool fastProfile = !rtxVideoEnabled && unifiedMemoryGpu();
         {
             std::lock_guard<std::mutex> lock(mpvMutex);
+            // libmpv requires LC_NUMERIC=C: non-"C" locales that use comma
+            // decimals make mpv_create fail. The JVM formats numbers through
+            // java.util.Locale, so this C-level change does not affect Java.
+            if (setlocale(LC_NUMERIC, "C") == nullptr) {
+                throw std::runtime_error("setlocale(LC_NUMERIC, \"C\") failed.");
+            }
             mpv = api.create();
             if (!mpv) {
                 throw std::runtime_error("mpv_create failed.");
             }
             initialStartSeconds = initialPositionMs > 0 ? (double)initialPositionMs / 1000.0 : 0.0;
 
+            (void)api.requestLogMessages(mpv, "info");
             setMpvOptionStringLocked("config", "no");
             setMpvOptionStringLocked("osc", "no");
             setMpvOptionStringLocked("input-default-bindings", "yes");
             setMpvOptionStringLocked("input-vo-keyboard", "no");
             setMpvOptionStringLocked("keep-open", "yes");
+            setMpvOptionStringLocked("sub-ass-override", "no");
+            setMpvOptionStringLocked("stop-playback-on-init-failure", "no");
             setMpvOptionStringLocked("volume-max", "200");
             setMpvOptionStringLocked("vo", "gpu-next,gpu,");
-            if (nvidiaRtxSuperResolutionEnabled) {
+            if (rtxVideoEnabled) {
                 setMpvOptionStringLocked("gpu-api", "d3d11");
                 setMpvOptionStringLocked("hwdec", "d3d11va");
                 setMpvOptionStringLocked("d3d11-adapter", "NVIDIA");
@@ -1962,8 +2069,11 @@ private:
             }
             setMpvOptionStringLocked("hwdec-codecs", "all");
 
-            if (nvidiaRtxSuperResolutionEnabled) {
-                setMpvOptionStringLocked("vf", "d3d11vpp=scale=2:scaling-mode=nvidia");
+            rtxSuperResolution = nvidiaRtxSuperResolutionEnabled;
+            rtxHdr = nvidiaRtxHdrEnabled;
+            appliedVideoFilter = rtxVideoFilter(false);
+            if (!appliedVideoFilter.empty()) {
+                setMpvOptionStringLocked("vf", appliedVideoFilter.c_str());
             }
             setMpvOptionStringLocked("target-colorspace-hint", "yes");
             if (decoderPriority == 0) {
@@ -1987,11 +2097,6 @@ private:
             setMpvOptionStringLocked("demuxer-max-bytes", "150MiB");
             setMpvOptionStringLocked("demuxer-max-back-bytes", "50MiB");
             setMpvOptionStringLocked("demuxer-seekable-cache", "yes");
-            setMpvOptionStringLocked(
-                "stream-lavf-o",
-                "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=%23%408,429,500,502,503,504,reconnect_delay_max=15"
-            );
-            setMpvOptionStringLocked("hr-seek", "no");
             // A dropped connection used to end the file: ffmpeg's HTTP reader does not reconnect
             // unless asked, so the demuxer saw EOF and mpv reported `eof-reached` mid-episode.
             // HTTP errors are deliberately not retried - a 403 from an expired or IP-bound link
@@ -2024,20 +2129,25 @@ private:
                 }
                 setMpvOptionStringLocked("http-header-fields", headers.c_str());
             }
+            if (!lavfOptions.empty()) {
+                setMpvOptionStringLocked("demuxer-lavf-o", lavfOptions.c_str());
+            }
 
             int initResult = api.initialize(mpv);
             if (initResult < 0) {
                 throw std::runtime_error(std::string("mpv_initialize failed: ") + api.errorText(initResult));
             }
-            if (api.requestLogMessages) {
-                api.requestLogMessages(mpv, "warn");
-            }
 
+            audioErrorSeen = false;
             std::vector<const char *> loadCommand = {"loadfile", sourceUrl.c_str()};
             std::string loadOptions;
-            if (initialPositionMs > 0) {
+            if (initialPositionMs > 0 || initialProgressFraction > 0) {
                 char startBuffer[64];
+                if (initialPositionMs > 0) {
                 std::snprintf(startBuffer, sizeof(startBuffer), "start=%.3f", (double)initialPositionMs / 1000.0);
+                } else {
+                    std::snprintf(startBuffer, sizeof(startBuffer), "start=%.4f%%", initialProgressFraction * 100.0);
+                }
                 loadOptions = startBuffer;
                 loadCommand.push_back("replace");
                 loadCommand.push_back("-1");
@@ -2128,6 +2238,7 @@ private:
         double volumeLevel = volume();
         bool paused = isPaused();
         bool loading = isLoading();
+        syncSubtitleTrackOverride();
         std::string audioTracks = audioTracksJson();
         std::string subtitleTracks = subtitleTracksJson();
 
@@ -2246,6 +2357,33 @@ private:
         }
     }
 
+    std::string rtxVideoFilter(bool sourceIsSdr) const {
+        const bool hdr = rtxHdr && sourceIsSdr;
+        if (rtxSuperResolution && hdr) {
+            return "d3d11vpp=scale=2:scaling-mode=nvidia:format=x2bgr10:nvidia-true-hdr,format=x2bgr10:transfer=pq:primaries=bt.2020";
+        }
+        if (rtxSuperResolution) {
+            return "d3d11vpp=scale=2:scaling-mode=nvidia";
+        }
+        if (hdr) {
+            return "d3d11vpp=format=x2bgr10:nvidia-true-hdr,format=x2bgr10:transfer=pq:primaries=bt.2020";
+        }
+        return "";
+    }
+
+    void updateRtxVideoFilter() {
+        if (!rtxHdr) return;
+        std::string gamma = stringProperty("video-params/gamma", "");
+        if (gamma.empty()) return;
+        const bool sourceIsSdr = gamma != "pq" && gamma != "hlg";
+        std::string wanted = rtxVideoFilter(sourceIsSdr);
+        if (wanted == appliedVideoFilter) return;
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        if (!mpv) return;
+        mpvApi().setPropertyString(mpv, "vf", wanted.c_str());
+        appliedVideoFilter = wanted;
+    }
+
     void drainMpvEvents() {
         while (!stopping.load()) {
             mpv_handle *current = nullptr;
@@ -2264,6 +2402,36 @@ private:
             }
             if (event->event_id == MPV_EVENT_START_FILE) {
                 audioTracksReady.store(false);
+                audioErrorSeen = false;
+            }
+            if (event->event_id == MPV_EVENT_LOG_MESSAGE) {
+                const auto *message = static_cast<const mpv_event_log_message *>(event->data);
+                if (message) {
+                    if (message->log_level <= MPV_LOG_LEVEL_ERROR && message->text) {
+                        std::string prefix = message->prefix ? message->prefix : "";
+                        std::string text = message->text;
+                        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                        if (prefix.rfind("ad", 0) == 0 || prefix.rfind("ao", 0) == 0 ||
+                            text.find("audio decoder") != std::string::npos ||
+                            text.find("audio output") != std::string::npos) {
+                            audioErrorSeen = true;
+                        }
+                    }
+                    sendPlayerLog(message->prefix, message->log_level, message->text);
+                }
+            }
+            if (event->event_id == MPV_EVENT_VIDEO_RECONFIG) {
+                updateRtxVideoFilter();
+            }
+            if (event->event_id == MPV_EVENT_END_FILE) {
+                const auto *end = static_cast<const mpv_event_end_file *>(event->data);
+                // Under keep-open a normal end never arrives here; what does is a file that could
+                // not be loaded, one that failed while playing, or one that was replaced.
+                if (end && end->reason == MPV_END_FILE_REASON_ERROR) {
+                    sendPlayerEvent(audioErrorSeen ? "mpvEndFileAudioError" : "mpvEndFileError", end->error);
+                } else if (end) {
+                    sendPlayerEvent("mpvEndFile:" + std::to_string(end->reason), 0.0);
+                }
             }
             if (event->event_id == MPV_EVENT_FILE_LOADED) {
                 audioTracksReady.store(true);
@@ -2272,40 +2440,7 @@ private:
                 firstFrameRendered.store(true);
                 sendPlayerEvent("firstFrame", 1.0);
             }
-            if (event->event_id == MPV_EVENT_END_FILE && event->data) {
-                // Under keep-open a normal end never arrives here; what does is a file that could
-                // not be loaded or that failed while playing. Reason and error ride in the type
-                // because the sink carries one number.
-                auto *endFile = static_cast<mpv_event_end_file *>(event->data);
-                std::string type = "mpvEndFile:" + std::to_string(endFile->reason) + ":" +
-                    std::to_string(endFile->error) + ":" + mpvApi().errorText(endFile->error);
-                sendPlayerEvent(type, endFile->reason == MPV_END_FILE_REASON_ERROR ? 1.0 : 0.0);
-            }
-            if (event->event_id == MPV_EVENT_LOG_MESSAGE && event->data) {
-                forwardMpvLog(static_cast<mpv_event_log_message *>(event->data));
-            }
         }
-    }
-
-    // mpv's own account of why a stream stalled or ended, which nothing else can see. Capped,
-    // because a dying connection can warn in a tight loop and every line crosses JNI to the EDT.
-    ULONGLONG mpvLogWindowStartMs = 0;
-    int mpvLogLinesInWindow = 0;
-
-    void forwardMpvLog(const mpv_event_log_message *message) {
-        if (!message->text) return;
-        ULONGLONG now = GetTickCount64();
-        if (now - mpvLogWindowStartMs > 10000) {
-            mpvLogWindowStartMs = now;
-            mpvLogLinesInWindow = 0;
-        }
-        if (++mpvLogLinesInWindow > 40) return;
-        std::string text = message->text;
-        while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
-        if (text.empty()) return;
-        std::string type = std::string("mpvLog:") + (message->level ? message->level : "?") + ":" +
-            (message->prefix ? message->prefix : "?") + ": " + text;
-        sendPlayerEvent(type, 0.0);
     }
 
     JNIEnv *jniEnvDidAttach(bool *didAttach) {
@@ -2336,6 +2471,25 @@ private:
         if (eventType) {
             env->DeleteLocalRef(eventType);
         }
+        if (didAttach) {
+            javaVm->DetachCurrentThread();
+        }
+    }
+
+    void sendPlayerLog(const char *prefix, int level, const char *text) {
+        if (!eventSink || !logMethod || !text) return;
+        bool didAttach = false;
+        JNIEnv *env = jniEnvDidAttach(&didAttach);
+        if (!env) return;
+
+        jstring prefixText = newJavaStringUtf8(env, prefix ? prefix : "");
+        jstring messageText = newJavaStringUtf8(env, text);
+        env->CallVoidMethod(eventSink, logMethod, prefixText, (jint)level, messageText);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        if (prefixText) env->DeleteLocalRef(prefixText);
+        if (messageText) env->DeleteLocalRef(messageText);
         if (didAttach) {
             javaVm->DetachCurrentThread();
         }
@@ -2490,6 +2644,7 @@ private:
                  << "\"id\":\"" << jsonEscape(std::to_string(trackId)) << "\","
                  << "\"label\":\"" << jsonEscape(label) << "\","
                  << "\"language\":\"" << jsonEscape(language) << "\","
+                 << "\"codec\":\"" << jsonEscape(codec) << "\","
                  << "\"selected\":" << (selected ? "true" : "false") << ","
                  << "\"forced\":" << (forced ? "true" : "false") << ","
                  << "\"external\":" << (external ? "true" : "false") << ","
@@ -2520,8 +2675,8 @@ private:
             : (!trim(language).empty()
                 ? trim(language)
                 : (type == "sub" ? "Subtitle " + std::to_string(index + 1) : "Track " + std::to_string(index + 1)));
-        std::string codecName = codecDisplayName(codec);
-        if (codecName.empty()) codecName = codecDisplayName(decoderDescription);
+        std::string codecName = type == "sub" ? "" : codecDisplayName(codec);
+        if (type != "sub" && codecName.empty()) codecName = codecDisplayName(decoderDescription);
         std::string channelName = type == "audio" ? channelLayoutName(channels, channelCount) : "";
 
         std::vector<std::string> details;
@@ -2541,7 +2696,7 @@ private:
 
     std::string channelLayoutName(const std::string &channels, int channelCount) {
         std::string normalized = trim(channels);
-        if (!normalized.empty() && lowerCopy(normalized) != "unknown") {
+        if (!normalized.empty() && lowerCopy(normalized).rfind("unknown", 0) != 0) {
             std::string lower = lowerCopy(normalized);
             if (lower == "mono") return "Mono";
             if (lower == "stereo") return "Stereo";
@@ -2649,15 +2804,21 @@ LRESULT CALLBACK containerWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPA
     }
 }
 
-static std::mutex gActivePlayersMutex;
-static std::unordered_set<jlong> gActivePlayers;
+std::mutex gPlayerMutex;
+std::unordered_map<jlong, std::shared_ptr<WindowsMpvWebPlayer>> gPlayers;
+jlong gNextPlayerHandle = 1;
+
+jlong registerPlayer(const std::shared_ptr<WindowsMpvWebPlayer> &player) {
+    std::lock_guard<std::mutex> lock(gPlayerMutex);
+    const jlong handle = gNextPlayerHandle++;
+    gPlayers.emplace(handle, player);
+    return handle;
+}
 
 std::shared_ptr<WindowsMpvWebPlayer> playerFromHandle(jlong handle) {
-    if (handle == 0) return nullptr;
-    std::lock_guard<std::mutex> lock(gActivePlayersMutex);
-    if (gActivePlayers.find(handle) == gActivePlayers.end()) return nullptr;
-    auto *holder = reinterpret_cast<std::shared_ptr<WindowsMpvWebPlayer> *>(handle);
-    return holder ? *holder : nullptr;
+    std::lock_guard<std::mutex> lock(gPlayerMutex);
+    auto it = gPlayers.find(handle);
+    return it == gPlayers.end() ? nullptr : it->second;
 }
 
 } // namespace
@@ -2677,11 +2838,14 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
     jlong hostViewPtr,
     jstring sourceUrl,
     jobjectArray headerLines,
+    jstring lavfOptions,
     jboolean playWhenReady,
     jlong initialPositionMs,
+    jfloat initialProgressFraction,
     jstring controlsPageUrl,
     jint decoderPriority,
     jboolean nvidiaRtxSuperResolutionEnabled,
+    jboolean nvidiaRtxHdrEnabled,
     jobject eventSink
 ) {
     HWND hostHwnd = (HWND)(intptr_t)hostViewPtr;
@@ -2693,10 +2857,16 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
 
     jobject eventSinkRef = nullptr;
     jmethodID eventMethod = nullptr;
+    jmethodID logMethod = nullptr;
     if (eventSink) {
         eventSinkRef = env->NewGlobalRef(eventSink);
         jclass eventSinkClass = env->GetObjectClass(eventSink);
         eventMethod = env->GetMethodID(eventSinkClass, "onPlayerEvent", "(Ljava/lang/String;D)V");
+        logMethod = env->GetMethodID(eventSinkClass, "onPlayerLog", "(Ljava/lang/String;ILjava/lang/String;)V");
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            logMethod = nullptr;
+        }
         env->DeleteLocalRef(eventSinkClass);
         if (!eventMethod) {
             if (eventSinkRef) env->DeleteGlobalRef(eventSinkRef);
@@ -2706,6 +2876,8 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
     }
 
     auto player = std::make_shared<WindowsMpvWebPlayer>();
+    player->lavfOptions = jstringToUtf8(env, lavfOptions);
+    player->initialProgressFraction = initialProgressFraction;
     try {
         player->initialize(
             hostHwnd,
@@ -2717,8 +2889,10 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
             javaVm,
             decoderPriority,
             nvidiaRtxSuperResolutionEnabled == JNI_TRUE,
+            nvidiaRtxHdrEnabled == JNI_TRUE,
             eventSinkRef,
-            eventMethod
+            eventMethod,
+            logMethod
         );
     } catch (const std::exception &error) {
         player->shutdown();
@@ -2726,13 +2900,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
         return 0;
     }
 
-    auto *holder = new std::shared_ptr<WindowsMpvWebPlayer>(player);
-    jlong handle = (jlong)(intptr_t)holder;
-    {
-        std::lock_guard<std::mutex> lock(gActivePlayersMutex);
-        gActivePlayers.insert(handle);
-    }
-    return handle;
+    return registerPlayer(player);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -2753,18 +2921,14 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setWindowsDisplayS
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_dispose(JNIEnv *, jobject, jlong handle) {
-    if (handle == 0) return;
     std::shared_ptr<WindowsMpvWebPlayer> player;
     {
-        std::lock_guard<std::mutex> lock(gActivePlayersMutex);
-        auto it = gActivePlayers.find(handle);
-        if (it == gActivePlayers.end()) return;
-        gActivePlayers.erase(it);
-        auto *holder = reinterpret_cast<std::shared_ptr<WindowsMpvWebPlayer> *>(handle);
-        player = *holder;
-        delete holder;
+        std::lock_guard<std::mutex> lock(gPlayerMutex);
+        auto entry = gPlayers.extract(handle);
+        if (entry.empty()) return;
+        player = std::move(entry.mapped());
     }
-    if (player) player->shutdown();
+    player->shutdown();
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -3236,6 +3400,12 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_audioTracksJson(JN
 }
 
 extern "C" JNIEXPORT jstring JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_stringProperty(JNIEnv *env, jobject, jlong handle, jstring name) {
+    auto player = playerFromHandle(handle);
+    return newJavaStringUtf8(env, player ? player->mpvStringProperty(jstringToUtf8(env, name).c_str()) : "");
+}
+
+extern "C" JNIEXPORT jstring JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_subtitleTracksJson(JNIEnv *env, jobject, jlong handle) {
     auto player = playerFromHandle(handle);
     return newJavaStringUtf8(env, player ? player->subtitleTracksJson() : "[]");
@@ -3245,6 +3415,12 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_selectAudioTrack(JNIEnv *, jobject, jlong handle, jint trackId) {
     auto player = playerFromHandle(handle);
     if (player) player->selectAudioTrackId(trackId);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setAudioLanguages(JNIEnv *env, jobject, jlong handle, jstring languages) {
+    auto player = playerFromHandle(handle);
+    if (player) player->setAudioLanguages(jstringToUtf8(env, languages));
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -3321,6 +3497,12 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setWindowBorderles
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setSubtitleVisible(JNIEnv *, jobject, jlong handle, jboolean visible) {
+    auto player = playerFromHandle(handle);
+    if (player) player->setSubtitleVisible(visible == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setSubtitleDelayMs(JNIEnv *, jobject, jlong handle, jint delayMs) {
     auto player = playerFromHandle(handle);
     if (player) player->setSubtitleDelayMs(delayMs);
@@ -3353,5 +3535,27 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_applySubtitleStyle
         subPos,
         useLibass == JNI_TRUE,
         stripSdh == JNI_TRUE
+    );
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setSubtitleAppearance(
+    JNIEnv *env,
+    jobject,
+    jlong handle,
+    jstring font,
+    jstring fontsDir,
+    jstring shadowColor,
+    jfloat shadowOffset,
+    jfloat shadowBlur
+) {
+    auto player = playerFromHandle(handle);
+    if (!player) return;
+    player->applySubtitleAppearance(
+        jstringToUtf8(env, font),
+        jstringToUtf8(env, fontsDir),
+        jstringToUtf8(env, shadowColor),
+        shadowOffset,
+        shadowBlur
     );
 }

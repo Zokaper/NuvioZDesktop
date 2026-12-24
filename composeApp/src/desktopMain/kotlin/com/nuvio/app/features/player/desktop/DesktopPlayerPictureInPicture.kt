@@ -3,11 +3,11 @@ package com.nuvio.app.features.player.desktop
 import androidx.compose.ui.unit.IntSize
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.settings.AppIconRepository
+import com.nuvio.app.features.settings.windowIcons
 import java.awt.GraphicsEnvironment
 import java.awt.KeyboardFocusManager
 import java.awt.Rectangle
 import java.awt.Window
-import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +39,15 @@ internal object DesktopPlayerPictureInPicture {
         controller = value
     }
 
+    fun onSurfaceCreated(player: NativePlayerController) {
+        if (!isEnabled || controller !== player) return
+        val pipHost = pipWindow?.videoHolderPanel ?: return
+        if (!player.reparentSurface(pipHost)) {
+            log.w { "failed to attach the new player surface to PiP" }
+            clear()
+        }
+    }
+
     fun setWindowTitle(title: String) = onEdt {
         windowTitle = title
         pipWindow?.updateWindowTitle(title)
@@ -49,11 +58,13 @@ internal object DesktopPlayerPictureInPicture {
         pipWindow?.let { window ->
             if (videoSize.width > 0 && videoSize.height > 0) {
                 val ratio = videoSize.width.toFloat() / videoSize.height.toFloat()
+                if (window.aspectRatio == ratio) return@let
                 window.aspectRatio = ratio
                 runCatching {
                     val windowPointer = AwtNativeViewResolver.resolveNativeViewPointer(window)
                     NativePlayerBridge.setWindowAspectRatio(windowPointer, ratio)
-                }
+                }.onFailure { error -> log.w(error) { "failed to update PiP aspect ratio" } }
+                window.bounds = desktopPipBoundsForAspectRatio(window.bounds, ratio)
                 window.revalidate()
             }
         }
@@ -79,9 +90,11 @@ internal object DesktopPlayerPictureInPicture {
         val window = pipWindow
         pipWindow = null
         isEnabled = false
+        controller?.setPictureInPictureActive(false)
         window?.dispose()
         host = null
         controller = null
+        lastVideoSize = IntSize.Zero
         transition = false
         notifyChanged()
     }
@@ -103,14 +116,13 @@ internal object DesktopPlayerPictureInPicture {
             updateWindowTitle(windowTitle)
             bounds = computeDefaultBounds(owner, aspectRatio)
             isAlwaysOnTop = true
-            isVisible = true
             AppIconRepository.ensureLoaded()
-            val iconKey = AppIconRepository.state.value.selected.key
+            val icon = AppIconRepository.state.value.selected
             runCatching {
-                val iconPath = "icons/app-icon-${iconKey}-transparent.png"
-                val stream = Thread.currentThread().contextClassLoader.getResourceAsStream(iconPath)
-                stream?.use { ImageIO.read(it) }?.let { image -> iconImages = listOf(image) }
-            }.onFailure { error -> log.w(error) { "failed to set PiP window icon key=$iconKey" } }
+                val images = icon.windowIcons()
+                if (images.isNotEmpty()) iconImages = images
+            }.onFailure { error -> log.w(error) { "failed to set PiP window icon key=${icon.key}" } }
+            isVisible = true
         }
         pipWindow = window
 
@@ -136,6 +148,7 @@ internal object DesktopPlayerPictureInPicture {
             transition = false
             return
         }
+        player.setPictureInPictureActive(true)
         isEnabled = true
         log.d { "PiP entered" }
         transition = false
@@ -155,6 +168,7 @@ internal object DesktopPlayerPictureInPicture {
             log.d { "restoring PiP native surface success=$restored" }
             mainHost.requestFocusInWindow()
         }
+        player?.setPictureInPictureActive(false)
         runCatching {
             val windowPointer = AwtNativeViewResolver.resolveNativeViewPointer(window)
             NativePlayerBridge.setWindowResizable(windowPointer, false)
@@ -183,13 +197,12 @@ internal object DesktopPlayerPictureInPicture {
             ?: GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration
         val screen = configuration.bounds
         val insets = ToolkitInsets.get(configuration)
-        val width = 480
-        val height = (width / aspectRatio).toInt()
+        val size = desktopPipBoundsForAspectRatio(Rectangle(0, 0, 480, 180), aspectRatio)
         return Rectangle(
-            screen.x + screen.width - insets.right - width - 24,
-            screen.y + screen.height - insets.bottom - height - 24,
-            width,
-            height,
+            screen.x + screen.width - insets.right - size.width - 24,
+            screen.y + screen.height - insets.bottom - size.height - 24,
+            size.width,
+            size.height,
         )
     }
 

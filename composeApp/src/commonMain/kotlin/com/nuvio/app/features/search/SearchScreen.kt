@@ -35,16 +35,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.controller.ControllerFocusZone
+import com.nuvio.app.controller.ControllerManager
+import com.nuvio.app.controller.controllerFocusable
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.ui.NuvioInputField
+import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioNetworkOfflineCard
 import com.nuvio.app.core.ui.NuvioScreenHeader
@@ -106,17 +112,12 @@ fun SearchScreen(
     ScreenActivityEffect(listState) { screenActive ->
         if (!screenActive) {
             isSearchFocused = false
-            focusRequester.freeFocus()
+            if (!isDesktop) focusRequester.freeFocus()
             listState.stopScroll()
         }
     }
 
-    ScreenActivityEffect(searchFocusRequestCount) { screenActive ->
-        if (screenActive && searchFocusRequestCount > 0) {
-            focusRequester.requestFocus()
-        }
-    }
-
+    var handledFocusRequests by rememberSaveable { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         AddonRepository.initialize()
         WatchedRepository.ensureLoaded()
@@ -281,18 +282,41 @@ fun SearchScreen(
                     )
                     androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(6.dp))
                     androidx.compose.foundation.layout.Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        ScreenActivityEffect(searchFocusRequestCount) { screenActive ->
+                            if (screenActive && (isDesktop || searchFocusRequestCount > 0)) {
+                                val fresh = searchFocusRequestCount > handledFocusRequests
+                                handledFocusRequests = searchFocusRequestCount
+                                if (fresh || !ControllerManager.isNavigationActive.value) {
+                                    focusRequester.requestFocus()
+                                }
+                            }
+                        }
                         NuvioInputField(
                             value = query,
                             onValueChange = {
-                                focusRequester.captureFocus()
+                                if (!isDesktop) focusRequester.captureFocus()
                                 query = it
                             },
                             placeholder = stringResource(Res.string.compose_search_placeholder),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+                            shape = RoundedCornerShape(NuvioTokens.Radius.xl),
                             modifier = Modifier
                                 .focusRequester(focusRequester)
+                                .controllerFocusable(
+                                    id = "search_input_field",
+                                    zone = ControllerFocusZone.Content,
+                                    groupKey = "search_header",
+                                    isTextInput = true,
+                                    selectLabel = "Search",
+                                    secondaryActionLabel = stringResource(Res.string.compose_search_clear),
+                                    onSecondaryAction = if (isDesktop && query.isNotEmpty()) {
+                                        { query = "" }
+                                    } else null,
+                                    onSelect = { focusRequester.requestFocus() },
+                                )
                                 .onFocusChanged {
                                     isSearchFocused = it.isFocused
-                                    if (query.isNotBlank()) focusRequester.captureFocus()
+                                    if (!isDesktop && query.isNotBlank()) focusRequester.captureFocus()
                                 },
                             trailingContent = if (query.isNotBlank()) {
                                 {
@@ -316,7 +340,7 @@ fun SearchScreen(
 
         if (query.isBlank()) {
             if (isSearchFocused && recentSearches.isNotEmpty()) {
-                focusRequester.captureFocus()
+                if (!isDesktop) focusRequester.captureFocus()
                 item(key = "recent_searches") {
                     SearchRecentSection(
                         recentSearches = recentSearches,
@@ -512,7 +536,7 @@ private fun SearchRecentSection(
 }
 
 @Composable
-private fun SearchRecentRow(
+internal fun SearchRecentRow(
     query: String,
     onSearchPress: () -> Unit,
     onRemovePress: () -> Unit,
@@ -521,6 +545,7 @@ private fun SearchRecentRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .focusProperties { canFocus = !isDesktop }
             .clickable(onClick = onSearchPress)
             .padding(vertical = 2.dp)
             .background(
@@ -534,12 +559,15 @@ private fun SearchRecentRow(
         Text(
             text = query,
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        IconButton(onClick = onRemovePress) {
+        IconButton(
+            onClick = onRemovePress,
+            modifier = Modifier.focusProperties { canFocus = !isDesktop },
+        ) {
             Icon(
                 imageVector = Icons.Rounded.Close,
                 contentDescription = stringResource(Res.string.compose_search_remove_recent_search),

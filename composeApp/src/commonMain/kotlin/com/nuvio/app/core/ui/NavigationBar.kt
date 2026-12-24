@@ -580,6 +580,7 @@ private fun NavItemCell(
                 .matchParentSize()
                 .clip(RoundedCornerShape(NuvioTokens.Radius.full))
                 .background(selectedBackground)
+                .nuvioFocusBorder(RoundedCornerShape(NuvioTokens.Radius.full))
                 .indication(interactionSource, LocalIndication.current),
         )
         Column(

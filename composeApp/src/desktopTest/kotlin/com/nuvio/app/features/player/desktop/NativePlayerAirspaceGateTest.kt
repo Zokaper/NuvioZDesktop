@@ -46,7 +46,7 @@ class NativePlayerAirspaceGateTest {
         var promotedHandle: Long? = null
         val controller = NativePlayerController(
             host = host,
-            nativeCreate = { _, _, _, _, _, _, _, _, _ -> 42L },
+            nativeCreate = { _, _, _, _, _, _, _, _, _, _, _, _ -> 42L },
             nativeDispose = {},
             nativePromoteOpeningContainer = { handle -> promotedHandle = handle },
         )
@@ -81,7 +81,7 @@ class NativePlayerAirspaceGateTest {
         host.surfaceBackground = Color(13, 13, 13)
         val controller = NativePlayerController(
             host = host,
-            nativeCreate = { _, _, _, _, _, _, _, _, _ -> 42L },
+            nativeCreate = { _, _, _, _, _, _, _, _, _, _, _, _ -> 42L },
             nativeDispose = {},
             nativePromoteOpeningContainer = {},
             nativeSetPaused = { _, _ -> },

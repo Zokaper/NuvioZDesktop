@@ -101,11 +101,14 @@ import com.nuvio.app.features.player.resolvePreferredAudioLanguageTargets
 import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PartyPlayerLaunchKey
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.SubtitleRequestExtras
 import com.nuvio.app.features.player.forTitle
 import com.nuvio.app.features.player.sanitizePlaybackHeaders
 import com.nuvio.app.features.player.sanitizePlaybackResponseHeaders
 import com.nuvio.app.features.servers.ServerPlayback
 import com.nuvio.app.features.servers.serverPlaybackMessage
+import com.nuvio.app.features.usenet.BUILT_IN_USENET_GROUP_ID
+import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.p2pSentinelUrl
@@ -131,7 +134,6 @@ import com.nuvio.app.features.streams.shouldUseLandscapeAutoPlayLoading
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.streams.YouTubeStreamResolver
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
-import com.nuvio.app.navigation.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
@@ -220,6 +222,7 @@ internal fun buildP2pPlayerLaunch(
     initialPositionMs = resolvedResumePositionMs ?: 0L,
     initialProgressFraction = resolvedResumeProgressFraction,
     contentLanguage = contentLanguage,
+    subtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints),
     autoPickedWithFailureChain = autoPickedWithFailureChain,
     sourceFacts = SourceFactsExtractor.extract(stream),
     playbackAttempt = autoPickAttempt,
@@ -286,6 +289,8 @@ internal fun StreamDestination(
     var resolvingDebridStream by remember(route.launchId) { mutableStateOf(false) }
     var resolvingYouTubeStream by remember(route.launchId) { mutableStateOf(false) }
     var preparingServerStream by remember(route.launchId) { mutableStateOf(false) }
+    /** What automatic Usenet fallback is trying, shown while it prepares the next release. */
+    var usenetFallbackMessage by remember(route.launchId) { mutableStateOf<String?>(null) }
     var pendingP2pStreamOpen by remember { mutableStateOf<PendingP2pStreamOpen?>(null) }
     var pendingUncachedStream by remember { mutableStateOf<StreamItem?>(null) }
     var qualitySheetDismissed by rememberSaveable(route.launchId) { mutableStateOf(false) }
@@ -1437,6 +1442,7 @@ internal fun StreamDestination(
             },
             contentLanguage = requestedContentLanguage,
             sourceFilename = stream.behaviorHints.filename,
+            subtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints, sourceUrl),
             stream = stream,
             autoPickedWithFailureChain = hasFailureChain,
             // The band the player draws is the band the route was drawing a frame ago.
@@ -1476,7 +1482,9 @@ internal fun StreamDestination(
         // that is now working.
         autoPickFailure = null
 
-        if (playerSettings.externalPlayerEnabled && stream.serverTarget == null) {
+        if (externalPlayerSupported && playerSettings.externalPlayerEnabled && stream.serverTarget == null &&
+            stream.behaviorHints.clearKeys == null && playerSettings.canOpenExternally(playerLaunch.sourceHeaders)
+        ) {
             lastHandedOffFacts = playerLaunch.sourceFacts
             playbackHandedOff = true
             val outcome = openExternalPlayback(playerLaunch)
@@ -1719,10 +1727,15 @@ internal fun StreamDestination(
             expectedRuntimeMinutes = launch.runtimeMinutes,
             partySourceDescriptor = retainedPartySource,
             sourceFilename = stream.behaviorHints.filename,
+            subtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints, sourceUrl),
             stream = stream,
         )
 
-        if (!forceInternal && (forceExternal || playerSettings.externalPlayerEnabled)) {
+        // External players cannot be handed ClearKey keys.
+        if (!forceInternal && externalPlayerSupported && stream.behaviorHints.clearKeys == null &&
+            (!isDesktop || stream.serverTarget == null) && (forceExternal || playerSettings.externalPlayerEnabled) &&
+            playerSettings.canOpenExternally(playerLaunch.sourceHeaders)
+        ) {
             manualPlaybackStarting = false
             manualCandidateFacts = null
             loadingToken?.let { PlaybackLoadingController.close(it, reason = "manual_pick_external_player") }

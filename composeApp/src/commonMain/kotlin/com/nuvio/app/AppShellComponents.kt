@@ -45,7 +45,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +58,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -67,11 +71,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.ui.DisintegrationRequest
 import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
-import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioNavBarScrollState
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioBlockPointerEvents
+import com.nuvio.app.core.ui.nuvioFocusBorder
+import com.nuvio.app.core.ui.nuvioTrackTopBarFocus
+import com.nuvio.app.controller.ControllerFocusZone
+import com.nuvio.app.controller.controllerFocusable
 import com.nuvio.app.features.cloud.CloudLibraryContentType
 import com.nuvio.app.features.cloud.CloudLibraryFile
 import com.nuvio.app.features.cloud.CloudLibraryItem
@@ -82,6 +89,7 @@ import com.nuvio.app.features.downloads.DownloadsScreen
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.HomeScreen
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.ProvideHomePrefetch
 import com.nuvio.app.features.library.LibraryItem
 import com.nuvio.app.features.library.LibraryScreen
 import com.nuvio.app.features.library.LibrarySection
@@ -97,10 +105,12 @@ import com.nuvio.app.features.profiles.MAX_PROFILES
 import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfileBackgroundBackdrop
 import com.nuvio.app.features.profiles.ProfileRepository
+import nuvio.composeapp.generated.resources.app_brand_name
+import com.nuvio.app.features.settings.AppBrandWordmark
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.features.profiles.ProfileSwitcherTab
 import com.nuvio.app.features.profiles.SidebarProfileSwitcherStack
 import com.nuvio.app.features.search.SearchScreen
-import com.nuvio.app.features.settings.AppBrandWordmark
 import com.nuvio.app.features.settings.NavBarStyle
 import com.nuvio.app.features.settings.SettingsScreen
 import com.nuvio.app.features.settings.ThemeSettingsRepository
@@ -119,7 +129,6 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.flow.Flow
 import nuvio.composeapp.generated.resources.Res
-import nuvio.composeapp.generated.resources.app_brand_name
 import nuvio.composeapp.generated.resources.compose_nav_home
 import nuvio.composeapp.generated.resources.compose_nav_downloads
 import nuvio.composeapp.generated.resources.compose_nav_library
@@ -196,6 +205,7 @@ internal data class AppTabActions(
     val onConnectCloudClick: (() -> Unit)? = null,
     val onDownloadsClick: () -> Unit = {},
     val onDownloadsSettingsClick: () -> Unit = {},
+    val onCalendarClick: () -> Unit = {},
     val onContinueWatchingClick: ((ContinueWatchingItem) -> Unit)? = null,
     val onContinueWatchingDetails: ((ContinueWatchingItem) -> Unit)? = null,
     val onContinueWatchingLongPress: ((ContinueWatchingItem) -> Unit)? = null,
@@ -211,6 +221,7 @@ internal data class AppTabActions(
     val onSwitchProfile: (() -> Unit)? = null,
     val onSettingsPageClick: ((pageName: String, title: String) -> Unit)? = null,
     val onHomescreenSettingsClick: () -> Unit = {},
+    val onCatalogsSettingsClick: () -> Unit = {},
     val onMetaScreenSettingsClick: () -> Unit = {},
     val onContinueWatchingSettingsClick: () -> Unit = {},
     val onAddonsSettingsClick: () -> Unit = {},
@@ -281,40 +292,42 @@ internal fun AppTabHost(
     Box(modifier = modifier.fillMaxSize()) {
         tabStateHolder.SaveableStateProvider(AppScreenTab.Home.name) {
             key(state.homeContentGeneration) {
-                HomeScreen(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .zIndex(if (isHomeSelected) 1f else 0f)
-                        .alpha(if (isHomeSelected) 1f else 0f)
-                        // ⚠ `alpha` is a *draw* modifier. Home stays composed, stays laid out at
-                        // full size, and stays in the pointer hit path while another tab is up -
-                        // Compose never consults alpha when hit-testing. The overlay above only
-                        // wins where one of *its* nodes takes the pointer, so any region the
-                        // active tab does not cover falls through to a Home poster nobody can
-                        // see. Social is where this showed: it centres its content under
-                        // `widthIn(max = 1440.dp)`, so on a wide desktop window the side gutters
-                        // belong to a plain Box with no pointer handler, and clicking one opened
-                        // a title from Home. The fix belongs here rather than on Social, because
-                        // "the tab you are not looking at is inert" is this host's rule to keep
-                        // and every tab under it inherits it.
-                        .then(if (isHomeSelected) Modifier else Modifier.nuvioBlockPointerEvents()),
-                    topChromePadding = state.topChromePadding,
-                    animateCollectionGifs = state.tabsRouteActiveState.value && isHomeSelected,
-                    scrollToTopRequests = requests.homeScrollToTopRequests,
-                    onCatalogClick = actions.onCatalogClick,
-                    onPosterClick = actions.onPosterClick,
-                    onPosterLongClick = actions.onPosterLongClick,
-                    onContinueWatchingClick = actions.onContinueWatchingClick,
-                    onContinueWatchingDetails = actions.onContinueWatchingDetails,
-                    onContinueWatchingLongPress = actions.onContinueWatchingLongPress,
-                    continueWatchingDisintegrationRequest = state.continueWatchingDisintegrationRequest,
-                    onFolderClick = actions.onFolderClick,
-                    onFirstCatalogRendered = actions.onInitialHomeContentRendered,
-                    onJoinWatchingNow = actions.onStartPartyOnContent,
-                    onSeeAllFriendsActivity = actions.onOpenSocialTab,
-                    outgoingJoinRequest = outgoingJoinRequest,
-                    onCancelJoinRequest = { OutgoingJoinRequestStore.cancel() },
-                )
+                ProvideHomePrefetch {
+                    HomeScreen(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(if (isHomeSelected) 1f else 0f)
+                            .alpha(if (isHomeSelected) 1f else 0f)
+                            // ⚠ `alpha` is a *draw* modifier. Home stays composed, stays laid out at
+                            // full size, and stays in the pointer hit path while another tab is up -
+                            // Compose never consults alpha when hit-testing. The overlay above only
+                            // wins where one of *its* nodes takes the pointer, so any region the
+                            // active tab does not cover falls through to a Home poster nobody can
+                            // see. Social is where this showed: it centres its content under
+                            // `widthIn(max = 1440.dp)`, so on a wide desktop window the side gutters
+                            // belong to a plain Box with no pointer handler, and clicking one opened
+                            // a title from Home. The fix belongs here rather than on Social, because
+                            // "the tab you are not looking at is inert" is this host's rule to keep
+                            // and every tab under it inherits it.
+                            .then(if (isHomeSelected) Modifier else Modifier.nuvioBlockPointerEvents()),
+                        topChromePadding = state.topChromePadding,
+                        animateCollectionGifs = state.tabsRouteActiveState.value && isHomeSelected,
+                        scrollToTopRequests = requests.homeScrollToTopRequests,
+                        onCatalogClick = actions.onCatalogClick,
+                        onPosterClick = actions.onPosterClick,
+                        onPosterLongClick = actions.onPosterLongClick,
+                        onContinueWatchingClick = actions.onContinueWatchingClick,
+                        onContinueWatchingDetails = actions.onContinueWatchingDetails,
+                        onContinueWatchingLongPress = actions.onContinueWatchingLongPress,
+                        continueWatchingDisintegrationRequest = state.continueWatchingDisintegrationRequest,
+                        onFolderClick = actions.onFolderClick,
+                        onInitialContentRendered = actions.onInitialHomeContentRendered,
+                        onJoinWatchingNow = actions.onStartPartyOnContent,
+                        onSeeAllFriendsActivity = actions.onOpenSocialTab,
+                        outgoingJoinRequest = outgoingJoinRequest,
+                        onCancelJoinRequest = { OutgoingJoinRequestStore.cancel() },
+                    )
+                }
             }
         }
 
@@ -373,6 +386,7 @@ internal fun AppTabHost(
                                     onCatalogClick = actions.onCatalogClick,
                                     onPreviewClick = actions.onPosterClick,
                                     onPreviewLongClick = actions.onPosterLongClick,
+                                    onCalendarClick = actions.onCalendarClick,
                                     disintegrationRequest = state.libraryDisintegrationRequest,
                                     topSwitcher = if (librarySwitcher) {
                                         {
@@ -479,7 +493,9 @@ internal fun TabletFloatingTopBar(
     val hasSettingsDrawer = selectedTab == AppScreenTab.Settings && (windowWidth == null || windowWidth >= 960.dp)
     val supportsScrollFrostedHaze = selectedTab == AppScreenTab.Home || hasSettingsDrawer
     val scrollThreshold = if (selectedTab == AppScreenTab.Settings) 70f else 35f
-    val isScrolledAwayFromTop = scrollState != null && scrollState.totalScrollOffset > scrollThreshold
+    val isScrolledAwayFromTop by remember(scrollState, scrollThreshold) {
+        derivedStateOf { (scrollState?.totalScrollOffset ?: 0f) > scrollThreshold }
+    }
     val isScrolled = supportsScrollFrostedHaze && isScrolledAwayFromTop
     val isFrosted = isScrolled || isHovered || isProfileSwitcherOpen
 
@@ -600,6 +616,7 @@ internal fun TabletFloatingTopBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .nuvioTrackTopBarFocus()
             .padding(top = statusBarPadding + baseTopPadding, bottom = tokens.spacing.controlGap),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -653,6 +670,7 @@ internal fun TabletFloatingTopBar(
                     TabletTopPillItem(
                         label = stringResource(Res.string.compose_nav_home),
                         selected = selectedTab == AppScreenTab.Home,
+                        focusId = "top_nav_home",
                         onClick = { onTabSelected(AppScreenTab.Home) },
                         labelFraction = labelFraction,
                         pillHeight = pillHeight,
@@ -675,6 +693,7 @@ internal fun TabletFloatingTopBar(
                     TabletTopPillItem(
                         label = stringResource(Res.string.compose_nav_search),
                         selected = selectedTab == AppScreenTab.Search,
+                        focusId = "top_nav_search",
                         onClick = { onTabSelected(AppScreenTab.Search) },
                         labelFraction = labelFraction,
                         pillHeight = pillHeight,
@@ -697,6 +716,7 @@ internal fun TabletFloatingTopBar(
                     TabletTopPillItem(
                         label = stringResource(Res.string.compose_nav_library),
                         selected = selectedTab == AppScreenTab.Library,
+                        focusId = "top_nav_library",
                         onClick = { onTabSelected(AppScreenTab.Library) },
                         labelFraction = labelFraction,
                         pillHeight = pillHeight,
@@ -721,6 +741,7 @@ internal fun TabletFloatingTopBar(
                         TabletTopPillItem(
                             label = stringResource(Res.string.compose_nav_social),
                             selected = selectedTab == AppScreenTab.Social,
+                            focusId = "top_nav_social",
                             onClick = { onTabSelected(AppScreenTab.Social) },
                             labelFraction = labelFraction,
                             pillHeight = pillHeight,
@@ -744,6 +765,7 @@ internal fun TabletFloatingTopBar(
                     TabletTopPillItem(
                         label = stringResource(Res.string.compose_nav_settings),
                         selected = selectedTab == AppScreenTab.Settings,
+                        focusId = "top_nav_settings",
                         onClick = { onTabSelected(AppScreenTab.Settings) },
                         labelFraction = labelFraction,
                         pillHeight = pillHeight,
@@ -778,6 +800,7 @@ internal fun ContinueWatchingItem.isCloudLibraryContinueWatchingItem(): Boolean 
 private fun TabletTopPillItem(
     label: String,
     selected: Boolean,
+    focusId: String,
     onClick: () -> Unit,
     labelFraction: Float = 1f,
     pillHeight: Dp = 38.dp,
@@ -805,7 +828,17 @@ private fun TabletTopPillItem(
         tonalElevation = if (selected) tokens.elevation.raised else tokens.elevation.flat,
         modifier = Modifier
             .height(pillHeight)
-            .clip(itemShape),
+            .clip(itemShape)
+            .controllerFocusable(
+                id = focusId,
+                zone = ControllerFocusZone.Navigation,
+                groupKey = "top_nav",
+                isDefaultFocus = selected,
+                shape = itemShape,
+                cornerRadius = 16.dp,
+                selectLabel = label,
+                onSelect = onClick,
+            ),
     ) {
         Row(
             modifier = Modifier
@@ -862,7 +895,7 @@ internal fun AppLoadingContent(
                     .height(44.dp),
             )
             Spacer(modifier = Modifier.height(tokens.spacing.sectionGap))
-            NuvioLoadingIndicator()
+            NuvioLoadingIndicator(color = tokens.colors.accent)
         }
     }
 }
@@ -891,6 +924,7 @@ internal fun DesktopHoverSidebar(
     onAddProfileRequested: () -> Unit,
     sidebarExpanded: Boolean = false,
     sidebarWidth: Dp = DesktopSidebarCollapsedWidth,
+    backgroundAlpha: Float = 1f,
     hoverSource: MutableInteractionSource = remember { MutableInteractionSource() },
     profileStackVisible: Boolean = false,
     onProfileStackVisibleChange: (Boolean) -> Unit = {},
@@ -916,7 +950,7 @@ internal fun DesktopHoverSidebar(
             .fillMaxHeight()
             .hoverable(hoverSource)
             .zIndex(NuvioTokens.Z.navigation),
-        color = tokens.colors.background,
+        color = tokens.colors.background.copy(alpha = backgroundAlpha),
         contentColor = tokens.colors.textPrimary,
     ) {
         BoxWithConstraints(
@@ -957,6 +991,14 @@ internal fun DesktopHoverSidebar(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = { onProfileStackVisibleChange(!profileStackVisible) },
+                    )
+                    .controllerFocusable(
+                        id = "sidebar_profile_trigger",
+                        zone = ControllerFocusZone.Navigation,
+                        shape = RoundedCornerShape(12.dp),
+                        cornerRadius = 12.dp,
+                        selectLabel = activeProfileName,
+                        onSelect = { onProfileStackVisibleChange(!profileStackVisible) },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -989,6 +1031,7 @@ internal fun DesktopHoverSidebar(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 DesktopSidebarItem(
+                    id = "sidebar_home",
                     label = stringResource(Res.string.compose_nav_home),
                     selected = selectedTab == AppScreenTab.Home,
                     expanded = sidebarExpanded,
@@ -1002,6 +1045,7 @@ internal fun DesktopHoverSidebar(
                     )
                 }
                 DesktopSidebarItem(
+                    id = "sidebar_search",
                     label = stringResource(Res.string.compose_nav_search),
                     selected = selectedTab == AppScreenTab.Search,
                     expanded = sidebarExpanded,
@@ -1015,6 +1059,7 @@ internal fun DesktopHoverSidebar(
                     )
                 }
                 DesktopSidebarItem(
+                    id = "sidebar_library",
                     label = stringResource(Res.string.compose_nav_library),
                     selected = selectedTab == AppScreenTab.Library,
                     expanded = sidebarExpanded,
@@ -1030,6 +1075,7 @@ internal fun DesktopHoverSidebar(
                 // Desktop's own Downloads destination (Phase 9); phones reach it from Library.
                 if (AppFeaturePolicy.downloadsEnabled && downloadsIsOwnDestination) {
                     DesktopSidebarItem(
+                        id = "sidebar_downloads",
                         label = stringResource(Res.string.compose_nav_downloads),
                         selected = selectedTab == AppScreenTab.Downloads,
                         expanded = sidebarExpanded,
@@ -1045,6 +1091,7 @@ internal fun DesktopHoverSidebar(
                 }
                 if (socialEnabled) {
                     DesktopSidebarItem(
+                        id = "sidebar_social",
                         label = stringResource(Res.string.compose_nav_social),
                         selected = selectedTab == AppScreenTab.Social,
                         expanded = sidebarExpanded,
@@ -1059,6 +1106,7 @@ internal fun DesktopHoverSidebar(
                     }
                 }
                 DesktopSidebarItem(
+                    id = "sidebar_settings",
                     label = stringResource(Res.string.compose_settings_page_root),
                     selected = selectedTab == AppScreenTab.Settings,
                     expanded = sidebarExpanded,
@@ -1138,6 +1186,7 @@ private fun DesktopSidebarProfileTrigger(
 
 @Composable
 private fun DesktopSidebarItem(
+    id: String,
     label: String,
     selected: Boolean,
     expanded: Boolean,
@@ -1153,7 +1202,17 @@ private fun DesktopSidebarItem(
         modifier = Modifier
             .fillMaxWidth()
             .height(DesktopSidebarItemHeight)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .controllerFocusable(
+                id = id,
+                zone = ControllerFocusZone.Navigation,
+                isDefaultFocus = selected,
+                shape = RoundedCornerShape(16.dp),
+                cornerRadius = 16.dp,
+                scaleOnFocus = 1.03f,
+                selectLabel = label,
+                onSelect = onClick,
+            ),
         color = Color.Transparent,
         shape = RoundedCornerShape(16.dp),
     ) {

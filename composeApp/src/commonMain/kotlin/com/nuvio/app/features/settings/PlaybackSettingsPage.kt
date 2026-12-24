@@ -1,5 +1,7 @@
 package com.nuvio.app.features.settings
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import com.nuvio.app.features.downloads.AudioPreference
 import nuvio.composeapp.generated.resources.settings_playback_audio_preference
@@ -27,7 +29,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -148,7 +149,7 @@ internal fun LazyListScope.playbackSettingsContent(
     mapDV7ToHevc: Boolean,
     tunnelingEnabled: Boolean,
     useLibass: Boolean,
-    libassRenderType: String,
+    libassRenderMode: String,
 ) {
     item {
         PlaybackSettingsSection(
@@ -170,7 +171,7 @@ internal fun LazyListScope.playbackSettingsContent(
             mapDV7ToHevc = mapDV7ToHevc,
             tunnelingEnabled = tunnelingEnabled,
             useLibass = useLibass,
-            libassRenderType = libassRenderType,
+            libassRenderMode = libassRenderMode,
         )
     }
 }
@@ -192,6 +193,7 @@ internal fun p2pProfileLabel(profile: P2pTorrentProfile): String = when (profile
 
 @Composable
 internal fun p2pCacheSizeLabel(size: P2pCacheSize): String = when (size) {
+    P2pCacheSize.MEMORY_ONLY -> stringResource(Res.string.settings_p2p_cache_memory_only)
     P2pCacheSize.NONE -> stringResource(Res.string.settings_p2p_cache_none)
     P2pCacheSize.GB_2 -> stringResource(Res.string.settings_p2p_cache_2_gb)
     P2pCacheSize.GB_5 -> stringResource(Res.string.settings_p2p_cache_5_gb)
@@ -366,7 +368,7 @@ private fun PlaybackSettingsSection(
     mapDV7ToHevc: Boolean,
     tunnelingEnabled: Boolean,
     useLibass: Boolean,
-    libassRenderType: String,
+    libassRenderMode: String,
 ) {
     var showPreferredAudioDialog by remember { mutableStateOf(false) }
     var showSecondaryAudioDialog by remember { mutableStateOf(false) }
@@ -389,7 +391,6 @@ private fun PlaybackSettingsSection(
     var showIosHardwareDecoderDialog by remember { mutableStateOf(false) }
     var showIosTargetPrimariesDialog by remember { mutableStateOf(false) }
     var showIosTargetTransferDialog by remember { mutableStateOf(false) }
-    var showLibassRenderTypeDialog by remember { mutableStateOf(false) }
     var showAutoPlayModeDialog by remember { mutableStateOf(false) }
     var showAutoPlaySourceDialog by remember { mutableStateOf(false) }
     var showAutoPlayAddonSelectionDialog by remember { mutableStateOf(false) }
@@ -411,10 +412,16 @@ private fun PlaybackSettingsSection(
     val p2pCacheState by P2pStreamingEngine.cacheState.collectAsStateWithLifecycle()
     val p2pStreamingState by P2pStreamingEngine.state.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
-    val availableExternalPlayers = if (externalPlayerSupported) {
-        ExternalPlayerPlatform.availablePlayers()
-    } else {
-        emptyList()
+    var availableExternalPlayers by remember(showExternalPlayerAppDialog, showExternalPlayerDialog) {
+        mutableStateOf(if (externalPlayerSupported) ExternalPlayerPlatform.availablePlayers() else emptyList())
+    }
+    LaunchedEffect(showExternalPlayerAppDialog, showExternalPlayerDialog) {
+        // Desktop looks for installed players on disk, so the list is refreshed off the UI thread.
+        if (isDesktop && externalPlayerSupported && (showExternalPlayerAppDialog || showExternalPlayerDialog)) {
+            availableExternalPlayers = withContext(Dispatchers.Default) {
+                ExternalPlayerPlatform.availablePlayers(refresh = true)
+            }
+        }
     }
     val selectedExternalPlayer = availableExternalPlayers.firstOrNull {
         it.id == autoPlayPlayerSettings.externalPlayerId
@@ -521,12 +528,14 @@ private fun PlaybackSettingsSection(
                         isTablet = isTablet,
                         onClick = { showExternalPlayerDialog = true },
                     )
-                    if (isIos && autoPlayPlayerSettings.externalPlayerEnabled) {
+                    if (isDesktop || (isIos && autoPlayPlayerSettings.externalPlayerEnabled)) {
                         SettingsGroupDivider(isTablet = isTablet)
                         SettingsNavigationRow(
                             title = stringResource(Res.string.settings_playback_external_player_app),
                             description = selectedExternalPlayer?.name
-                                ?: if (availableExternalPlayers.isEmpty()) {
+                                ?: if (isDesktop && availableExternalPlayers.isEmpty()) {
+                                    stringResource(Res.string.settings_playback_external_player_custom)
+                                } else if (availableExternalPlayers.isEmpty()) {
                                     stringResource(Res.string.settings_playback_external_player_none_available)
                                 } else {
                                     stringResource(Res.string.settings_playback_not_set)
@@ -535,7 +544,12 @@ private fun PlaybackSettingsSection(
                             onClick = { showExternalPlayerAppDialog = true },
                         )
                     }
-                    if (!isIos && autoPlayPlayerSettings.externalPlayerEnabled) {
+                    val canForwardSubtitles = if (isDesktop) {
+                        selectedExternalPlayer?.supportsPlaybackOptions == true
+                    } else {
+                        !isIos && autoPlayPlayerSettings.externalPlayerEnabled
+                    }
+                    if (canForwardSubtitles) {
                         SettingsGroupDivider(isTablet = isTablet)
                         SettingsSwitchRow(
                             title = stringResource(Res.string.settings_playback_external_player_forward_subtitles),
@@ -545,7 +559,7 @@ private fun PlaybackSettingsSection(
                             onCheckedChange = PlayerSettingsRepository::setExternalPlayerForwardSubtitles,
                         )
                     }
-                    if (autoPlayPlayerSettings.externalPlayerEnabled) {
+                    if (!isDesktop && autoPlayPlayerSettings.externalPlayerEnabled) {
                         SettingsGroupDivider(isTablet = isTablet)
                         SettingsSwitchRow(
                             title = stringResource(Res.string.settings_playback_external_player_send_skip_segments),
@@ -566,6 +580,8 @@ private fun PlaybackSettingsSection(
                         isTablet = isTablet,
                         onCheckedChange = PlayerSettingsRepository::setTouchGesturesEnabled,
                     )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    RememberBrightnessRow(autoPlayPlayerSettings, isTablet)
                 }
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
@@ -585,6 +601,8 @@ private fun PlaybackSettingsSection(
                         onClick = { showHoldToSpeedValueDialog = true },
                     )
                 }
+                SettingsGroupDivider(isTablet = isTablet)
+                ChapterRows(autoPlayPlayerSettings, isTablet)
             }
         }
 
@@ -605,6 +623,8 @@ private fun PlaybackSettingsSection(
             isTablet = isTablet,
             enabled = !autoPlayPlayerSettings.externalPlayerEnabled || autoPlayPlayerSettings.externalPlayerForwardSubtitles,
         )
+
+        if (!isIos) PlaybackAudioSection(autoPlayPlayerSettings, isTablet)
 
         SettingsSection(
             title = stringResource(Res.string.settings_playback_section_source_preferences),
@@ -852,6 +872,8 @@ private fun PlaybackSettingsSection(
                             onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayNextEpisodeFallbackEnabled,
                         )
                     }
+                    SettingsGroupDivider(isTablet = isTablet)
+                    StillWatchingRows(autoPlayPlayerSettings, isTablet)
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_playback_prefer_binge_group),
@@ -1197,7 +1219,11 @@ private fun PlaybackSettingsSection(
     if (showExternalPlayerDialog) {
         PlayerPreferenceDialog(
             isExternal = autoPlayPlayerSettings.externalPlayerEnabled,
+            canUseExternal = !isDesktop || availableExternalPlayers.isNotEmpty(),
             onPreferenceSelected = { external ->
+                if (isDesktop && external && selectedExternalPlayer == null) {
+                    PlayerSettingsRepository.setExternalPlayerId(availableExternalPlayers.firstOrNull()?.id)
+                }
                 PlayerSettingsRepository.setExternalPlayerEnabled(external)
                 showExternalPlayerDialog = false
             },
@@ -1331,6 +1357,7 @@ internal fun PlaybackModeDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 private fun PlayerPreferenceDialog(
     isExternal: Boolean,
+    canUseExternal: Boolean,
     onPreferenceSelected: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1339,7 +1366,13 @@ private fun PlayerPreferenceDialog(
         title = stringResource(Res.string.settings_playback_player_preference),
     ) {
         Text(
-            text = stringResource(Res.string.settings_playback_player_preference_description),
+            text = stringResource(
+                when {
+                    !canUseExternal -> Res.string.settings_playback_external_player_install
+                    isDesktop -> Res.string.settings_playback_external_player_description_desktop
+                    else -> Res.string.settings_playback_player_preference_description
+                },
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1360,6 +1393,7 @@ private fun PlayerPreferenceDialog(
             DialogOption(
                 text = stringResource(Res.string.settings_playback_player_preference_external),
                 selected = isExternal,
+                enabled = canUseExternal,
                 onClick = { onPreferenceSelected(true) },
             )
         }
@@ -1385,6 +1419,7 @@ private fun ExternalPlayerSelectionDialog(
         onDismissRequest = onDismiss,
         title = stringResource(Res.string.settings_playback_external_player_app),
     ) {
+        var invalidPlayer by remember { mutableStateOf(false) }
         if (players.isEmpty()) {
             Text(
                 text = stringResource(Res.string.settings_playback_external_player_none_available),
@@ -1393,13 +1428,18 @@ private fun ExternalPlayerSelectionDialog(
             )
         } else {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 players.forEach { player ->
                     val isSelected = player.id == selectedPlayerId
                     DialogOption(
                         text = player.name,
+                        description = if (player.supportsPlaybackOptions) {
+                            null
+                        } else {
+                            stringResource(Res.string.settings_playback_external_player_basic)
+                        },
                         selected = isSelected,
                         onClick = { onPlayerSelected(player.id) },
                     )
@@ -1407,7 +1447,27 @@ private fun ExternalPlayerSelectionDialog(
             }
         }
 
+        if (invalidPlayer) {
+            Text(
+                text = stringResource(Res.string.settings_playback_external_player_invalid),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
         DialogButtons {
+            if (isDesktop) {
+                val customPlayerTitle = stringResource(Res.string.settings_playback_external_player_custom)
+                DialogButton(
+                    text = customPlayerTitle,
+                    onClick = {
+                        invalidPlayer = false
+                        runCatching { ExternalPlayerPlatform.chooseCustomPlayer(customPlayerTitle) }
+                            .onSuccess { player -> player?.let { onPlayerSelected(it.id) } }
+                            .onFailure { invalidPlayer = true }
+                    },
+                )
+            }
             DialogButton(
                 text = stringResource(Res.string.action_done),
                 onClick = onDismiss,
@@ -1592,48 +1652,6 @@ private fun HoldToSpeedValueDialog(
                     text = formatPlaybackSpeedLabel(speed),
                     selected = isSelected,
                     onClick = { onSpeedSelected(speed) },
-                )
-            }
-        }
-
-        DialogButtons {
-            DialogButton(
-                text = stringResource(Res.string.action_done),
-                onClick = onDismiss,
-            )
-        }
-    }
-}
-
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-internal fun LibassRenderTypeDialog(
-    selectedRenderType: String,
-    onRenderTypeSelected: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val options = listOf(
-        "OVERLAY_OPEN_GL" to Res.string.settings_playback_render_type_overlay_opengl,
-        "OVERLAY_CANVAS" to Res.string.settings_playback_render_type_overlay_canvas,
-        "EFFECTS_OPEN_GL" to Res.string.settings_playback_render_type_effects_opengl,
-        "EFFECTS_CANVAS" to Res.string.settings_playback_render_type_effects_canvas,
-        "CUES" to Res.string.settings_playback_render_type_cues,
-    )
-
-    DialogSurface(
-        onDismissRequest = onDismiss,
-        title = stringResource(Res.string.settings_playback_render_type),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            options.forEach { (value, labelRes) ->
-                val isSelected = value == selectedRenderType
-                DialogOption(
-                    text = stringResource(labelRes),
-                    selected = isSelected,
-                    onClick = { onRenderTypeSelected(value) },
                 )
             }
         }
@@ -2324,18 +2342,6 @@ private val com.nuvio.app.features.player.skip.NextEpisodeThresholdMode.labelRes
         com.nuvio.app.features.player.skip.NextEpisodeThresholdMode.MINUTES_BEFORE_END ->
             Res.string.settings_playback_threshold_mode_minutes_before_end
     }
-
-internal fun libassRenderTypeRes(renderType: String): StringResource = when (renderType) {
-    "OVERLAY_OPEN_GL" -> Res.string.settings_playback_render_type_overlay_opengl
-    "OVERLAY_CANVAS" -> Res.string.settings_playback_render_type_overlay_canvas
-    "EFFECTS_OPEN_GL" -> Res.string.settings_playback_render_type_effects_opengl
-    "EFFECTS_CANVAS" -> Res.string.settings_playback_render_type_effects_canvas
-    "CUES" -> Res.string.settings_playback_render_type_cues
-    else -> Res.string.settings_playback_render_type_cues
-}
-
-@Composable
-internal fun libassRenderTypeLabel(renderType: String): String = stringResource(libassRenderTypeRes(renderType))
 
 @Composable
 private fun playbackCodecPreferenceLabel(preference: CodecPreference): String = when (preference) {

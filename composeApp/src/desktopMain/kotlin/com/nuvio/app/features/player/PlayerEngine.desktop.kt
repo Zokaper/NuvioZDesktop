@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,7 +35,6 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.LocalNuvioPlatformDensity
 import com.nuvio.app.features.playback.PlaybackHandover
 import com.nuvio.app.core.ui.AppPresenceState
-import com.nuvio.app.core.ui.LocalNuvioPlatformDensity
 import com.nuvio.app.core.ui.PresenceSnapshot
 import com.nuvio.app.features.player.desktop.DesktopHostOs
 import com.nuvio.app.features.player.desktop.DesktopPlayerPictureInPicture
@@ -43,6 +43,9 @@ import com.nuvio.app.features.player.desktop.NativePlayerHost
 import com.nuvio.app.features.player.desktop.desktopFullscreenChanges
 import com.nuvio.app.features.tray.DesktopSocialPopups
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.audiosync.createDesktopAudioSyncFallback
+import com.nuvio.app.features.autosync.AutoSyncMpvCoordinator
+import com.nuvio.app.features.autosync.DesktopAutoSyncMpvPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
@@ -56,12 +59,14 @@ actual fun PlatformPlayerSurface(
     sourceAudioUrl: String?,
     sourceHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     useYoutubeChunkedPlayback: Boolean,
     modifier: Modifier,
     playWhenReady: Boolean,
     initialPositionMs: Long?,
+    initialProgressFraction: Float?,
     initialPositionRequestKey: String?,
     resizeMode: PlayerResizeMode,
     playbackEngine: com.nuvio.app.features.player.AndroidPlaybackEngine?,
@@ -83,12 +88,16 @@ actual fun PlatformPlayerSurface(
     ) {
         NativePlayerSurface(
             sourceUrl = sourceUrl,
+            sourceAudioUrl = sourceAudioUrl,
             sourceAvailable = sourceAvailable,
             sourceHeaders = sourceHeaders,
+            clearKeys = clearKeys,
+            externalSubtitles = externalSubtitles,
             modifier = modifier,
             playWhenReady = playWhenReady,
             resizeMode = resizeMode,
             initialPositionMs = initialPositionMs ?: 0L,
+            initialProgressFraction = initialProgressFraction.resumeStartFraction(initialPositionMs ?: 0L),
             initialPositionRequestKey = initialPositionRequestKey,
             playerControlsState = playerControlsState,
             onPlayerControlsAction = onPlayerControlsAction,
@@ -115,12 +124,16 @@ actual fun PlatformPlayerSurface(
 @Composable
 private fun NativePlayerSurface(
     sourceUrl: String,
+    sourceAudioUrl: String?,
     sourceAvailable: Boolean,
     sourceHeaders: Map<String, String>,
+    clearKeys: String?,
+    externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     modifier: Modifier,
     playWhenReady: Boolean,
     resizeMode: PlayerResizeMode,
     initialPositionMs: Long,
+    initialProgressFraction: Float?,
     initialPositionRequestKey: String?,
     playerControlsState: PlayerControlsState,
     onPlayerControlsAction: (PlayerControlsAction) -> Boolean,
@@ -136,19 +149,54 @@ private fun NativePlayerSurface(
     val host = remember { NativePlayerHost().apply { isVisible = false } }
     val controller = remember(host) { NativePlayerController(host) }
     val playbackHeaders = remember(sourceHeaders) { sanitizePlaybackHeaders(sourceHeaders) }
+    val latestExternalSubtitles = rememberUpdatedState(externalSubtitles)
+    val autoSyncScope = rememberCoroutineScope()
+    val autoSyncCoordinator = remember(sourceUrl, playbackHeaders, autoSyncScope) {
+        val subtitleHeaders: (String) -> Map<String, String> = { subtitleUrl ->
+            latestExternalSubtitles.value
+                .firstOrNull { it.url == subtitleUrl }
+                ?.headers
+                .orEmpty()
+        }
+        AutoSyncMpvCoordinator(
+            scope = autoSyncScope,
+            sourceUrl = sourceUrl,
+            sourceHeaders = playbackHeaders,
+            getSubtitleHeaders = subtitleHeaders,
+            getPreferredLanguage = { PlayerSettingsRepository.uiState.value.preferredSubtitleLanguage },
+            platform = DesktopAutoSyncMpvPlatform,
+            audioFallbackFactory = {
+                createDesktopAudioSyncFallback(
+                    scope = autoSyncScope,
+                    controller = controller,
+                    sourceUrl = sourceUrl,
+                    sourceHeaders = playbackHeaders,
+                    getSubtitleHeaders = subtitleHeaders,
+                )
+            },
+        )
+    }
+    DisposableEffect(autoSyncCoordinator) {
+        onDispose { autoSyncCoordinator.dispose() }
+    }
+    val readyController = remember(controller, autoSyncCoordinator) {
+        // setSubtitleUri replaces the external subtitles, so the retimed copy takes the original's place.
+        autoSyncCoordinator.wrap(controller) { _, path -> controller.setSubtitleUri(path) }
+    }
+    val latestControlsState = rememberUpdatedState(playerControlsState)
     val latestOnPlayerControlsAction = rememberUpdatedState(onPlayerControlsAction)
     val latestOnPlayerControlsEvent = rememberUpdatedState(onPlayerControlsEvent)
     val latestOnPlayerControlsScrubChange = rememberUpdatedState(onPlayerControlsScrubChange)
     val latestOnPlayerControlsScrubFinished = rememberUpdatedState(onPlayerControlsScrubFinished)
     val latestOnInitialPositionHandled = rememberUpdatedState(onInitialPositionHandled)
     val latestOnError = rememberUpdatedState(onError)
-    val latestPlayerControlsState = rememberUpdatedState(playerControlsState)
     val playerSettings by PlayerSettingsRepository.uiState.collectAsState()
     val decoderPriority = playerSettings.decoderPriority
     val nvidiaRtxSuperResolutionEnabled = playerSettings.nvidiaRtxSuperResolutionEnabled
+    val nvidiaRtxHdrEnabled = playerSettings.nvidiaRtxHdrEnabled
 
     SideEffect {
-        onControllerReady(controller)
+        onControllerReady(readyController)
     }
 
     DisposableEffect(host) {
@@ -173,7 +221,7 @@ private fun NativePlayerSurface(
         )
     }
 
-    DisposableEffect(controller, sourceAvailable, sourceUrl, playbackHeaders) {
+    DisposableEffect(controller, sourceAvailable, sourceUrl, sourceAudioUrl, playbackHeaders, clearKeys) {
         onDispose { controller.dispose() }
     }
 
@@ -190,10 +238,14 @@ private fun NativePlayerSurface(
         controller,
         sourceAvailable,
         sourceUrl,
+        sourceAudioUrl,
         playbackHeaders,
+        clearKeys,
         decoderPriority,
         nvidiaRtxSuperResolutionEnabled,
+        nvidiaRtxHdrEnabled,
         initialPositionMs,
+        initialProgressFraction,
         initialPositionRequestKey,
     ) {
         if (!sourceAvailable) {
@@ -202,17 +254,21 @@ private fun NativePlayerSurface(
         delay(16L)
         controller.attach(
             sourceUrl = sourceUrl,
+            sourceAudioUrl = sourceAudioUrl,
             sourceHeaders = playbackHeaders,
+            lavfOptions = clearKeys?.let(::clearKeyLavfOptions).orEmpty(),
             playWhenReady = playWhenReady,
             initialPositionMs = initialPositionMs,
+            initialProgressFraction = initialProgressFraction,
             decoderPriority = decoderPriority,
             nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled,
+            nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
             onError = { message -> latestOnError.value(message) },
         )
         initialPositionRequestKey?.let { key ->
-            latestOnInitialPositionHandled.value(key, initialPositionMs > 0L)
+            latestOnInitialPositionHandled.value(key, initialPositionMs > 0L || initialProgressFraction != null)
         }
-        onControllerReady(controller)
+        onControllerReady(readyController)
     }
 
     LaunchedEffect(controller, sourceAvailable, playWhenReady) {
@@ -235,14 +291,36 @@ private fun NativePlayerSurface(
 
     LaunchedEffect(controller) {
         DesktopPlayerPictureInPicture.changes.drop(1).collect {
-            controller.updateControls(latestPlayerControlsState.value)
+            controller.updateControls(latestControlsState.value)
         }
+    }
+
+    val mprisPlayer = remember(controller) {
+        if (DesktopHostOs.current == DesktopHostOs.LINUX) {
+            LinuxMprisPlayer(onCommand = { command ->
+                controller.dispatchMediaPlayback(
+                    when (command) {
+                        LinuxMediaCommand.Play -> true
+                        LinuxMediaCommand.Pause, LinuxMediaCommand.Stop -> false
+                        LinuxMediaCommand.PlayPause -> null
+                    },
+                )
+            })
+        } else {
+            null
+        }
+    }
+
+    DisposableEffect(mprisPlayer) {
+        mprisPlayer?.start()
+        onDispose { mprisPlayer?.close() }
     }
 
     LaunchedEffect(controller) {
         AppPresenceState.current.collect { snapshot ->
             val player = snapshot as? PresenceSnapshot.Player
             controller.setNowPlayingMetadata(player?.title, player?.episodeLabel, player?.posterUrl)
+            mprisPlayer?.setMetadata(player?.title, player?.episodeLabel, player?.posterUrl)
         }
     }
 
@@ -267,7 +345,13 @@ private fun NativePlayerSurface(
 
     LaunchedEffect(controller) {
         while (true) {
-            if (!controller.isReleasing) onSnapshot(controller.snapshot())
+            if (!controller.isReleasing) {
+                val (snapshot, paused) = withContext(Dispatchers.IO) {
+                    controller.snapshot() to controller.isPausedForMediaControls()
+                }
+                onSnapshot(snapshot)
+                mprisPlayer?.setPlaying(!paused)
+            }
             delay(250L)
         }
     }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -27,6 +28,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.auth.AppGateTransitionDecision
+import com.nuvio.app.controller.ControllerFocusEngine
+import com.nuvio.app.controller.ControllerManager
+import com.nuvio.app.controller.ControllerScreenContext
+import com.nuvio.app.controller.ControllerScreenType
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.auth.AuthStateMachine
@@ -70,6 +75,8 @@ import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfileEditScreen
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.ProfileSelectionScreen
+import com.nuvio.app.features.profiles.RememberedStartup
+import com.nuvio.app.features.profiles.rememberedStartup
 import com.nuvio.app.features.profiles.profileAvatarImageUrl
 import com.nuvio.app.features.setup.AdvancedSetupLauncher
 import com.nuvio.app.features.setup.advancedSetupAreasChangedSince
@@ -291,6 +298,7 @@ internal fun AppGate(
     }
     var pendingProfileSwitch by remember { mutableStateOf<PendingProfileSwitch?>(null) }
     var editingProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    var startupUnlockProfileIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var autoSkipProfileSelection by rememberSaveable { mutableStateOf(false) }
     // The global changelog (release events, see `WhatsNewSelection.kt`): after an update, a screen of
     // the events this device has not acknowledged; in Settings, a "New" badge while any is unviewed.
@@ -574,20 +582,6 @@ internal fun AppGate(
         }
     }
 
-    fun rememberedStartupProfile(profiles: List<NuvioProfile>): NuvioProfile? {
-        val currentProfileState = ProfileRepository.state.value
-        if (
-            !currentProfileState.rememberLastProfileEnabled ||
-            !currentProfileState.hasEverSelectedProfile
-        ) {
-            return null
-        }
-
-        return profiles
-            .find { it.profileIndex == ProfileRepository.activeProfileId }
-            ?.takeUnless { it.pinEnabled }
-    }
-
     fun requestProfileSwitch(profile: NuvioProfile, sync: Boolean) {
         if (!renderMainContent) {
             appGateController?.beginContentReload()
@@ -628,6 +622,34 @@ internal fun AppGate(
         }
     }
 
+    /** Upstream 1749b49d5: a remembered profile with a PIN goes straight to its PIN, not to the full list. */
+    fun handleRememberedStartup(profiles: List<NuvioProfile>, sync: Boolean): Boolean {
+        val state = ProfileRepository.state.value
+        when (
+            val startup = rememberedStartup(
+                profiles,
+                state.rememberLastProfileEnabled,
+                state.hasEverSelectedProfile,
+                ProfileRepository.activeProfileId,
+            )
+        ) {
+            RememberedStartup.None -> {
+                startupUnlockProfileIndex = null
+                return false
+            }
+            is RememberedStartup.Enter -> {
+                startupUnlockProfileIndex = null
+                requestProfileSwitch(startup.profile, sync)
+            }
+            is RememberedStartup.Unlock -> {
+                startupUnlockProfileIndex = startup.profile.profileIndex
+                autoSkipProfileSelection = true
+                gateScreen = AppGateScreen.ProfileSelection.name
+            }
+        }
+        return true
+    }
+
     fun enterProfileGate(profiles: List<NuvioProfile>, syncOnEnter: Boolean) {
         profileSelectionLoading = false
         profileSelectionTransitionActive = false
@@ -637,10 +659,7 @@ internal fun AppGate(
             return
         }
 
-        rememberedStartupProfile(profiles)?.let { profile ->
-            requestProfileSwitch(profile, sync = syncOnEnter)
-            return
-        }
+        if (handleRememberedStartup(profiles, syncOnEnter)) return
 
         autoSkipProfileSelection = true
         if (profiles.size == 1) {
@@ -750,10 +769,7 @@ internal fun AppGate(
             autoSkipProfileSelection &&
             gateScreen == AppGateScreen.ProfileSelection.name
         ) {
-            rememberedStartupProfile(profileState.profiles)?.let { profile ->
-                requestProfileSwitch(profile, sync = true)
-                return@LaunchedEffect
-            }
+            if (handleRememberedStartup(profileState.profiles, sync = true)) return@LaunchedEffect
 
             if (profileState.profiles.size != 1) return@LaunchedEffect
 
@@ -974,6 +990,25 @@ internal fun AppGate(
                 } else {
                     null
                 }
+                // The picker is a Compose-owned screen: keep the spatial engine out of it so its
+                // selection never activates items on the main content hidden underneath the gate.
+                DisposableEffect(Unit) {
+                    ControllerFocusEngine.deferNavigationToCompose = true
+                    ControllerFocusEngine.clearFocus()
+                    val previousContext = ControllerManager.screenContext.value
+                    ControllerManager.updateScreenContext(
+                        ControllerScreenContext(
+                            screenType = ControllerScreenType.ProfileSelection,
+                            canNavigateBack = onBack != null,
+                            selectLabel = "Select",
+                            backLabel = if (onBack != null) "Back" else "Home",
+                        ),
+                    )
+                    onDispose {
+                        ControllerFocusEngine.deferNavigationToCompose = false
+                        ControllerManager.updateScreenContext(previousContext)
+                    }
+                }
                 PlatformBackHandler(
                     enabled = gateScreen == AppGateScreen.ProfileSelection.name && !profileSelectionLoading,
                 ) {
@@ -988,6 +1023,7 @@ internal fun AppGate(
                             profileSelectionLoading = true
                             profileSelectionTransitionActive = true
                             skipProfileSelectionEnterAnimation = false
+                            startupUnlockProfileIndex = null
                             requestProfileSwitch(
                                 profile = profile,
                                 sync = authState is AuthState.Authenticated,
@@ -1011,6 +1047,7 @@ internal fun AppGate(
                     onBack = onBack,
                     activeProfileIndex = if (autoSkipProfileSelection) null else profileState.activeProfile?.profileIndex,
                     contentVisible = !profileSelectionTransitionActive,
+                    startupUnlockProfileIndex = startupUnlockProfileIndex,
                     modifier = Modifier.fillMaxSize(),
                 )
                 androidx.compose.animation.AnimatedVisibility(

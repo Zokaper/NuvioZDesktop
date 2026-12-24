@@ -82,6 +82,10 @@ fun coerceAvailableTab(
     else -> tab
 }
 
+/** The tabs a controller's shoulder buttons step through: only the ones that can be shown now. */
+internal fun reachableTabs(socialEnabled: Boolean): List<AppScreenTab> =
+    AppScreenTab.entries.filter { coerceAvailableTab(it, socialEnabled) == it }
+
 internal fun AppScreenTab.toNativeNavigationTab(): NativeNavigationTab = when (this) {
     AppScreenTab.Home -> NativeNavigationTab.Home
     AppScreenTab.Search -> NativeNavigationTab.Search

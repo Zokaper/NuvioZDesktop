@@ -2,6 +2,7 @@ package com.nuvio.app.features.details.components
 
 import com.nuvio.app.features.social.SocialRecommendedByLine
 import com.nuvio.app.features.social.socialRecommendAction
+import com.nuvio.app.core.ui.NuvioDesktopAnimation
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -54,7 +57,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +73,19 @@ import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioDesktopImageScaling
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.DesktopBackdropVerticalBias
+import com.nuvio.app.core.ui.CinematicBackground
+import com.nuvio.app.core.ui.HeroArtwork
+import com.nuvio.app.core.ui.desktopHeroGradients
+import com.nuvio.app.core.ui.dominantBackdropBlendColor
+import com.nuvio.app.core.ui.featherArtwork
+import com.nuvio.app.core.ui.heroBackgroundScrollScale
+import com.nuvio.app.core.ui.heroDesktopBackgroundScrollTranslationY
+import com.nuvio.app.core.ui.heroScrollFade
+import com.nuvio.app.core.ui.heroScrollOffsetPx
+import com.nuvio.app.core.ui.heroStretchHeight
+import com.nuvio.app.core.ui.heroStretchZoom
+import com.nuvio.app.core.ui.prepareHeroArtwork
+import com.nuvio.app.core.ui.ultrawideViewportProgress
 import com.nuvio.app.core.ui.StandardDesktopViewportAspectRatio
 import com.nuvio.app.core.ui.FullscreenActionButton
 import com.nuvio.app.core.ui.desktopPageHorizontalPaddingForWidth
@@ -90,6 +110,7 @@ import nuvio.composeapp.generated.resources.rating_imdb
 import nuvio.composeapp.generated.resources.source_imdb
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import kotlin.math.roundToInt
 
 @Composable
 fun DesktopDetailBackdrop(
@@ -101,15 +122,32 @@ fun DesktopDetailBackdrop(
     heroTrailerPlayWhenReady: Boolean,
     heroTrailerMuted: Boolean,
     heroGradientColor: Color? = null,
-    blurBackdrop: Boolean = false,
-    onBackdropLoaded: (Painter) -> Unit = {},
+    cinematic: Boolean,
+    heroHeightPx: Int,
+    listState: LazyListState,
+    stretchPx: () -> Float,
+    onBackdropLoaded: (Painter) -> Unit,
+    onCinematicColor: (Color?) -> Unit,
     onHeroTrailerReady: () -> Unit,
     onHeroTrailerEnded: () -> Unit,
     onHeroTrailerError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val sideGradientColor = heroGradientColor ?: colorScheme.background
+    val imageUrl = meta.background ?: meta.poster
+    var image by remember(imageUrl) { mutableStateOf<coil3.Image?>(null) }
+    val sideGradientColor = if (cinematic) {
+        var artwork by remember(imageUrl) { mutableStateOf<HeroArtwork?>(null) }
+        LaunchedEffect(image) {
+            val source = image ?: return@LaunchedEffect
+            artwork = prepareHeroArtwork(source, cinematic = true)
+            onCinematicColor(artwork?.dominant)
+        }
+        CinematicBackground(listState, artwork?.blurred)
+        dominantBackdropBlendColor(artwork?.dominant ?: colorScheme.background, colorScheme.background)
+    } else {
+        heroGradientColor ?: colorScheme.background
+    }
     val opacity = NuvioTokens.Opacity
     val trailerAlpha by animateFloatAsState(
         targetValue = if (heroTrailerReady) 1f else 0f,
@@ -121,13 +159,25 @@ fun DesktopDetailBackdrop(
         animationSpec = tween(durationMillis = NuvioTokens.Motion.sheetEnterMillis),
         label = "desktop_detail_hero_gradient_intensity",
     )
-    BoxWithConstraints(
-        modifier = modifier
+    val heroHeight = with(LocalDensity.current) { heroHeightPx.toDp() }
+    fun offsetPx() = heroScrollOffsetPx(listState, heroHeightPx.toFloat()).coerceAtMost(heroHeightPx.toFloat())
+    val frame = if (cinematic) {
+        modifier
             .fillMaxSize()
-            .background(sideGradientColor),
-    ) {
+            .wrapContentHeight(align = Alignment.Top, unbounded = true)
+            .graphicsLayer { translationY = -offsetPx() }
+            .heroStretchHeight(maxOf(viewportHeight, heroHeight), stretchPx)
+            .featherArtwork(opacity = {
+                if (viewportHeight > heroHeight) 1f - heroScrollFade(offsetPx(), heroHeightPx.toFloat()) else 1f
+            })
+            .background(sideGradientColor)
+            .desktopHeroGradients(color = { sideGradientColor }, intensity = gradientIntensity)
+    } else {
+        modifier.heroStretchZoom(stretchPx).fillMaxSize().background(sideGradientColor)
+    }
+    BoxWithConstraints(modifier = frame) {
         val aspectRatio = maxWidth.value / viewportHeight.value
-        val useWideArtworkFrame = aspectRatio > StandardDesktopViewportAspectRatio
+        val useWideArtworkFrame = !cinematic && aspectRatio > StandardDesktopViewportAspectRatio
         val cropSideBackdrop = aspectRatio > WideDesktopViewportAspectRatio
         val backdropWidth = if (useWideArtworkFrame) {
             expandingWideArtworkWidthDp(maxWidth.value, viewportHeight.value).dp
@@ -138,28 +188,33 @@ fun DesktopDetailBackdrop(
             .align(Alignment.CenterEnd)
             .width(backdropWidth)
             .fillMaxHeight()
-        val artworkModifier = if (blurBackdrop) backdropModifier.blur(30.dp) else backdropModifier
-        val bottomSpreadStrength = ((21f / 9f - aspectRatio) / (5f / 9f)).coerceIn(0f, 1f)
-        val baseSideFade = Brush.horizontalGradient(
-            colorStops = arrayOf(
-                0.00f to sideGradientColor,
-                0.12f to sideGradientColor.copy(alpha = 0.98f * gradientIntensity),
-                0.34f to sideGradientColor.copy(alpha = opacity.overlayHeavy * gradientIntensity),
-                0.62f to sideGradientColor.copy(alpha = opacity.overlayLight * gradientIntensity),
-                0.86f to sideGradientColor.copy(alpha = opacity.subtle * gradientIntensity),
-                1.00f to Color.Transparent,
-            ),
-        )
-        val imageUrl = meta.background ?: meta.poster
+        val artworkModifier = if (cinematic) {
+            val motion = 1f - ultrawideViewportProgress(maxWidth.value, viewportHeight.value)
+            backdropModifier
+                .heroStretchZoom { stretchPx() * motion }
+                .graphicsLayer {
+                    val offset = offsetPx()
+                    translationY = heroDesktopBackgroundScrollTranslationY(offset) * motion
+                    val scale = 1f + (heroBackgroundScrollScale(offset) - 1f) * motion
+                    scaleX = scale
+                    scaleY = scale
+                }
+        } else {
+            backdropModifier
+        }
         if (imageUrl != null) {
             AsyncImage(
                 model = originalTmdbImageUrl(imageUrl),
                 contentDescription = meta.name,
+                desktopAnimation = NuvioDesktopAnimation.Always,
                 modifier = artworkModifier,
                 alignment = BiasAlignment(0f, DesktopBackdropVerticalBias),
                 contentScale = if (useWideArtworkFrame && !cropSideBackdrop) ContentScale.Fit else ContentScale.Crop,
                 desktopImageScaling = NuvioDesktopImageScaling.Disabled,
-                onSuccess = { state -> onBackdropLoaded(state.painter) },
+                onSuccess = { state ->
+                    image = state.result.image
+                    onBackdropLoaded(state.painter)
+                },
             )
         } else {
             DesktopStripePlaceholder(modifier = backdropModifier)
@@ -172,16 +227,28 @@ fun DesktopDetailBackdrop(
                 playWhenReady = heroTrailerPlayWhenReady,
                 muted = heroTrailerMuted,
                 fillFrame = true,
-                modifier = artworkModifier.graphicsLayer { alpha = trailerAlpha },
+                modifier = backdropModifier.graphicsLayer { alpha = trailerAlpha },
                 onReady = onHeroTrailerReady,
                 onEnded = onHeroTrailerEnded,
                 onError = onHeroTrailerError,
             )
         }
 
+        if (cinematic) return@BoxWithConstraints
+        val bottomSpreadStrength = ((21f / 9f - aspectRatio) / (5f / 9f)).coerceIn(0f, 1f)
         Box(
             modifier = backdropModifier
                 .drawWithCache {
+                    val baseSideFade = Brush.horizontalGradient(
+                        colorStops = arrayOf(
+                            0.00f to sideGradientColor,
+                            0.12f to sideGradientColor.copy(alpha = 0.98f * gradientIntensity),
+                            0.34f to sideGradientColor.copy(alpha = opacity.overlayHeavy * gradientIntensity),
+                            0.62f to sideGradientColor.copy(alpha = opacity.overlayLight * gradientIntensity),
+                            0.86f to sideGradientColor.copy(alpha = opacity.subtle * gradientIntensity),
+                            1.00f to Color.Transparent,
+                        ),
+                    )
                     val bottomSpread = Brush.radialGradient(
                         colorStops = arrayOf(
                             0.00f to sideGradientColor.copy(alpha = 0.12f * gradientIntensity * bottomSpreadStrength),
@@ -205,6 +272,7 @@ fun DesktopDetailHero(
     meta: MetaDetails,
     showOverallRatings: Boolean,
     isMdbListActive: Boolean,
+    ratingOrder: List<String>,
     playButtonLabel: String,
     isPrimaryPlayEnabled: Boolean,
     isSaved: Boolean,
@@ -224,6 +292,7 @@ fun DesktopDetailHero(
     onWatchTogetherClick: (() -> Unit)? = null,
     /** The title-level Download (Nuvio Z), first in the row as in the stacked layout. See `TitleDownloadAction.kt`. */
     titleDownloadAction: DetailSecondaryAction? = null,
+    stretchPx: () -> Float = { 0f },
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val space = NuvioTokens.Space
@@ -238,6 +307,11 @@ fun DesktopDetailHero(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val stretch = stretchPx().coerceAtLeast(0f).roundToInt()
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height + stretch) { placeable.place(0, stretch) }
+            }
             .heightIn(min = 660.dp)
             .onSizeChanged { onHeightChanged(it.height) },
     ) {
@@ -285,6 +359,7 @@ fun DesktopDetailHero(
                 Spacer(modifier = Modifier.height(space.s12))
                 DetailRatingsRow(
                     ratings = meta.externalRatings,
+                    ratingOrder = ratingOrder,
                     modifier = Modifier.widthIn(max = 520.dp),
                 )
             }
@@ -411,6 +486,7 @@ fun DesktopDetailHero(
             FullscreenActionButton(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .offset { IntOffset(0, -stretchPx().coerceAtLeast(0f).roundToInt()) }
                     .statusBarsPadding()
                     .padding(top = space.s32, end = actionHorizontalInset),
                 buttonSize = 48.dp,
@@ -434,6 +510,8 @@ private fun DesktopHeroMetaRow(meta: MetaDetails, showOverallRatings: Boolean) {
     }
     val validImdbRating = meta.imdbRating
         ?.takeIf { raw -> raw.toDoubleOrNull()?.let { it > 0.0 } == true }
+    val ratingMedia = remember(meta) { meta.ratingReference() }
+    val ratingState by rememberRatingState(ratingMedia)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space.s16),
@@ -490,6 +568,13 @@ private fun DesktopHeroMetaRow(meta: MetaDetails, showOverallRatings: Boolean) {
                     color = ImdbYellow,
                 )
             }
+        }
+        if (ratingState.isAvailable) {
+            DetailRating(
+                media = ratingMedia,
+                title = meta.name,
+                state = ratingState,
+            )
         }
     }
 }

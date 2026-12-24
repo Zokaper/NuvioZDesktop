@@ -33,8 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Button
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -58,6 +56,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import com.nuvio.app.core.ui.Slider
 import com.nuvio.app.core.ui.CardDepthStyleRepository
 import com.nuvio.app.core.ui.CardDepthStyleUiState
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
@@ -67,6 +66,7 @@ import com.nuvio.app.core.ui.DefaultCardDepthSheenStrength
 import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
+import com.nuvio.app.core.ui.AnimatedArtworkMode
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.PosterCardStyleUiState
 import com.nuvio.app.core.ui.cardDepthVisual
@@ -108,8 +108,13 @@ import nuvio.composeapp.generated.resources.settings_poster_card_style
 import nuvio.composeapp.generated.resources.settings_poster_card_width
 import nuvio.composeapp.generated.resources.settings_poster_custom
 import nuvio.composeapp.generated.resources.settings_poster_description
+import nuvio.composeapp.generated.resources.settings_poster_animated_artwork
+import nuvio.composeapp.generated.resources.settings_poster_animated_artwork_always
+import nuvio.composeapp.generated.resources.settings_poster_animated_artwork_off
+import nuvio.composeapp.generated.resources.settings_poster_animated_artwork_on_hover
 import nuvio.composeapp.generated.resources.settings_poster_hide_labels
 import nuvio.composeapp.generated.resources.settings_poster_always_show_landscape_clearlogo
+import nuvio.composeapp.generated.resources.settings_poster_show_library_badge
 import nuvio.composeapp.generated.resources.settings_poster_landscape_mode
 import nuvio.composeapp.generated.resources.settings_poster_live_preview
 import nuvio.composeapp.generated.resources.settings_poster_option_with_value
@@ -165,11 +170,15 @@ internal fun LazyListScope.posterCustomizationSettingsContent(
                     catalogLandscapeModeEnabled = uiState.catalogLandscapeModeEnabled,
                     hideLabelsEnabled = uiState.hideLabelsEnabled,
                     alwaysShowLandscapeClearlogo = uiState.alwaysShowLandscapeClearlogo,
+                    animatedArtworkMode = uiState.animatedArtworkMode,
+                    showLibraryBadge = uiState.showLibraryBadge,
                     onWidthSelected = PosterCardStyleRepository::setWidthDp,
                     onCornerRadiusSelected = PosterCardStyleRepository::setCornerRadiusDp,
                     onCatalogLandscapeModeChange = PosterCardStyleRepository::setCatalogLandscapeModeEnabled,
                     onHideLabelsChange = PosterCardStyleRepository::setHideLabelsEnabled,
                     onAlwaysShowLandscapeClearlogoChange = PosterCardStyleRepository::setAlwaysShowLandscapeClearlogo,
+                    onAnimatedArtworkModeSelected = PosterCardStyleRepository::setAnimatedArtworkMode,
+                    onShowLibraryBadgeChange = PosterCardStyleRepository::setShowLibraryBadge,
                 )
             }
         }
@@ -510,10 +519,6 @@ private fun CardDepthFineTuneSheet(
                     CardDepthStyleRepository.setEdgeCoverage(draftCoverage.roundToInt())
                 },
                 valueRange = 0f..100f,
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                ),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -728,12 +733,21 @@ private fun PosterCardStyleControls(
     catalogLandscapeModeEnabled: Boolean,
     hideLabelsEnabled: Boolean,
     alwaysShowLandscapeClearlogo: Boolean,
+    animatedArtworkMode: AnimatedArtworkMode,
+    showLibraryBadge: Boolean,
     onWidthSelected: (Int) -> Unit,
     onCornerRadiusSelected: (Int) -> Unit,
     onCatalogLandscapeModeChange: (Boolean) -> Unit,
     onHideLabelsChange: (Boolean) -> Unit,
     onAlwaysShowLandscapeClearlogoChange: (Boolean) -> Unit,
+    onAnimatedArtworkModeSelected: (AnimatedArtworkMode) -> Unit,
+    onShowLibraryBadgeChange: (Boolean) -> Unit,
 ) {
+    val animatedArtworkOptions = listOf(
+        PresetOption(stringResource(Res.string.settings_poster_animated_artwork_always), AnimatedArtworkMode.Always.ordinal),
+        PresetOption(stringResource(Res.string.settings_poster_animated_artwork_on_hover), AnimatedArtworkMode.OnHover.ordinal),
+        PresetOption(stringResource(Res.string.settings_poster_animated_artwork_off), AnimatedArtworkMode.Off.ordinal),
+    )
     val widthOptions = listOf(
         PresetOption(stringResource(Res.string.settings_poster_width_compact), 104),
         PresetOption(stringResource(Res.string.settings_poster_width_dense), 112),
@@ -790,6 +804,19 @@ private fun PosterCardStyleControls(
             title = stringResource(Res.string.settings_poster_always_show_landscape_clearlogo),
             checked = alwaysShowLandscapeClearlogo,
             onCheckedChange = onAlwaysShowLandscapeClearlogoChange,
+        )
+        PosterStyleOptionRow(
+            title = stringResource(Res.string.settings_poster_animated_artwork),
+            selectedValue = animatedArtworkMode.ordinal,
+            options = animatedArtworkOptions,
+            onSelected = { ordinal ->
+                onAnimatedArtworkModeSelected(AnimatedArtworkMode.entries[ordinal])
+            },
+        )
+        PosterToggleRow(
+            title = stringResource(Res.string.settings_poster_show_library_badge),
+            checked = showLibraryBadge,
+            onCheckedChange = onShowLibraryBadgeChange,
         )
     }
 }

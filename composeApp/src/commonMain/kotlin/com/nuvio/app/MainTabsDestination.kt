@@ -1,7 +1,7 @@
 package com.nuvio.app
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -38,18 +38,20 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
+import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
+import com.nuvio.app.core.ui.LocalVerticalBarWidth
+import com.nuvio.app.core.ui.NuvioNavBarScrollState
+import com.nuvio.app.core.ui.NuvioClassicNavigationBar
 import com.nuvio.app.core.ui.DesktopNavigationBar
 import com.nuvio.app.core.ui.FloatingNavigationBar
 import com.nuvio.app.core.ui.FloatingNavigationItem
 import com.nuvio.app.features.social.socialUnreadCount
-import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
-import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
-import com.nuvio.app.core.ui.NuvioClassicNavigationBar
 import com.nuvio.app.core.ui.NuvioNavBarHeightState
-import com.nuvio.app.core.ui.NuvioNavBarScrollState
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.nuvioBlockPointerEvents
 import com.nuvio.app.core.ui.nuvioBottomNavigationBarInsets
@@ -140,23 +142,7 @@ internal fun MainTabsDestination(
         val navBarGlowEnabled by ThemeSettingsRepository.navBarGlowEnabled.collectAsStateWithLifecycle()
         val homeCatalogSettingsUiState by remember { HomeCatalogSettingsRepository.uiState }.collectAsStateWithLifecycle()
 
-        val sidebarHoverSource = remember { MutableInteractionSource() }
-        val isSidebarHovered by sidebarHoverSource.collectIsHoveredAsState()
-        var isProfileStackVisible by remember { mutableStateOf(false) }
         var isTopProfileSwitcherOpen by remember { mutableStateOf(false) }
-
-        val isSidebarExpanded = when (navBarStyleSetting) {
-            NavBarStyle.EXPANDED -> true
-            NavBarStyle.COMPACT -> isProfileStackVisible
-            else -> isSidebarHovered || isProfileStackVisible // ADAPTIVE
-        }
-
-        val animatedSidebarWidth by animateDpAsState(
-            targetValue = if (isSidebarExpanded) DesktopSidebarExpandedWidth else DesktopSidebarCollapsedWidth,
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-            label = "desktop_sidebar_width",
-        )
-
         val isSidebarAlwaysExpanded = useDesktopSidebar && navBarStyleSetting == NavBarStyle.EXPANDED
         val contentStartPadding = if (useDesktopSidebar) {
             if (isSidebarAlwaysExpanded) DesktopSidebarExpandedWidth else DesktopSidebarCollapsedWidth
@@ -167,7 +153,10 @@ internal fun MainTabsDestination(
         // Upstream's floating/jelly bars render a list of items; Z's destinations are spliced into
         // it here, in the order the sidebar and the classic bar use. Settings stays last:
         // `DesktopNavigationBar` reads `items.last()` as "the Settings tab is selected".
-        val floatingNavigationItems = buildList {
+        val needsFloatingNavigationItems = useDesktopTopBar ||
+            (isTabletLayout && !useNativeBottomTabs && !isDesktop) ||
+            (!isDesktop && !isTabletLayout && !useNativeBottomTabs && navBarStyleSetting != NavBarStyle.CLASSIC)
+        val floatingNavigationItems = if (!needsFloatingNavigationItems) emptyList() else buildList {
             add(
                 FloatingNavigationItem(
                     selected = selectedTab == AppScreenTab.Home,
@@ -298,12 +287,18 @@ internal fun MainTabsDestination(
                     isTabletLayout -> useFloatingTopBar
                     else -> usePhoneFloatingBar && navBarStyleSetting != NavBarStyle.CLASSIC
                 }
-                val shouldAttachNestedScroll = if (isDesktop || isTabletLayout) {
+                val navBarUsesScrollState = !useDesktopSidebar && (
+                    useDesktopTopBar ||
+                        useFloatingTopBar ||
+                        (!isDesktop && !isTabletLayout && !useNativeBottomTabs && navBarStyleSetting != NavBarStyle.CLASSIC)
+                    )
+                val shouldAttachNestedScroll = navBarUsesScrollState && if (isDesktop || isTabletLayout) {
                     true
                 } else {
                     navBarStyleSetting == NavBarStyle.ADAPTIVE
                 }
                 CompositionLocalProvider(
+                    LocalVerticalBarWidth provides if (useDesktopSidebar) contentStartPadding else LocalVerticalBarWidth.current,
                     // WARN **The floating pill's reserve is measured, not written down.**
                     //
                     // This was `72.dp`: a hand-tuned approximation of the bar's height. The bar
@@ -320,7 +315,7 @@ internal fun MainTabsDestination(
                             navBarHeightState.overlayHeight
                         else -> 0.dp
                     },
-                    LocalNuvioNavBarScrollState provides navBarScrollState,
+                    LocalNuvioNavBarScrollState provides if (navBarUsesScrollState) navBarScrollState else null,
                 ) {
                     AppTabHost(
                         selectedTab = selectedTab,
@@ -340,16 +335,12 @@ internal fun MainTabsDestination(
                 }
 
                 if (useDesktopSidebar) {
-                    DesktopHoverSidebar(
+                    DesktopHoverSidebarHost(
                         selectedTab = selectedTab,
+                        navBarStyleSetting = navBarStyleSetting,
                         onTabSelected = onTabSelected,
                         onProfileSelected = onProfileSelected,
                         onAddProfileRequested = onAddProfileRequested,
-                        sidebarExpanded = isSidebarExpanded,
-                        sidebarWidth = animatedSidebarWidth,
-                        hoverSource = sidebarHoverSource,
-                        profileStackVisible = isProfileStackVisible,
-                        onProfileStackVisibleChange = { isProfileStackVisible = it },
                         modifier = Modifier.align(Alignment.CenterStart),
                     )
                 }
@@ -420,4 +411,48 @@ internal fun MainTabsDestination(
             }
         }
     }
+}
+
+@Composable
+private fun DesktopHoverSidebarHost(
+    selectedTab: AppScreenTab,
+    navBarStyleSetting: NavBarStyle,
+    onTabSelected: (AppScreenTab) -> Unit,
+    onProfileSelected: (NuvioProfile) -> Unit,
+    onAddProfileRequested: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val sidebarHoverSource = remember { MutableInteractionSource() }
+    val isSidebarHovered by sidebarHoverSource.collectIsHoveredAsState()
+    var isProfileStackVisible by remember { mutableStateOf(false) }
+
+    val isSidebarExpanded = when (navBarStyleSetting) {
+        NavBarStyle.EXPANDED -> true
+        NavBarStyle.COMPACT -> isProfileStackVisible
+        else -> isSidebarHovered || isProfileStackVisible
+    }
+
+    val expansion by animateFloatAsState(
+        targetValue = if (isSidebarExpanded) 1f else 0f,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "desktop_sidebar_expansion",
+    )
+
+    DesktopHoverSidebar(
+        selectedTab = selectedTab,
+        onTabSelected = onTabSelected,
+        onProfileSelected = onProfileSelected,
+        onAddProfileRequested = onAddProfileRequested,
+        sidebarExpanded = isSidebarExpanded,
+        sidebarWidth = lerp(DesktopSidebarCollapsedWidth, DesktopSidebarExpandedWidth, expansion),
+        backgroundAlpha = when {
+            selectedTab != AppScreenTab.Home -> 1f
+            navBarStyleSetting == NavBarStyle.EXPANDED -> 0f
+            else -> expansion
+        },
+        hoverSource = sidebarHoverSource,
+        profileStackVisible = isProfileStackVisible,
+        onProfileStackVisibleChange = { isProfileStackVisible = it },
+        modifier = modifier,
+    )
 }

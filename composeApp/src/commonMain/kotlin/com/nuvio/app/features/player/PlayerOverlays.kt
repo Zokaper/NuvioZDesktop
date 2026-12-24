@@ -55,10 +55,12 @@ import nuvio.composeapp.generated.resources.compose_player_close
 import nuvio.composeapp.generated.resources.compose_player_episode_code_full
 import nuvio.composeapp.generated.resources.compose_player_go_back
 import nuvio.composeapp.generated.resources.compose_player_playback_error
+import nuvio.composeapp.generated.resources.compose_player_play_without_audio
 import nuvio.composeapp.generated.resources.compose_player_youre_watching
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.max
+import com.nuvio.app.core.i18n.localizedEpisodeTitle
 
 internal enum class GestureFeedbackIcon {
     Speed,
@@ -302,7 +304,7 @@ internal fun PauseMetadataOverlay(
 
             if (!episodeTitle.isNullOrBlank()) {
                 Text(
-                    text = episodeTitle,
+                    text = localizedEpisodeTitle(episodeTitle, episodeNumber) ?: episodeTitle,
                     style = MaterialTheme.nuvioTypeScale.titleLg,
                     color = Color.White,
                     maxLines = if (compactHeight) 1 else 2,

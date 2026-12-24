@@ -25,6 +25,7 @@ import com.nuvio.app.navigation.*
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
+import com.nuvio.app.core.build.AppFeaturePolicy
 
 internal val navigationSavedStateConfiguration = SavedStateConfiguration {
     serializersModule = SerializersModule {
@@ -36,9 +37,11 @@ internal val navigationSavedStateConfiguration = SavedStateConfiguration {
             subclass(EntityBrowseRoute::class, EntityBrowseRoute.serializer())
             subclass(SettingsPageRoute::class, SettingsPageRoute.serializer())
             subclass(HomescreenSettingsRoute::class, HomescreenSettingsRoute.serializer())
+            subclass(CatalogsSettingsRoute::class, CatalogsSettingsRoute.serializer())
             subclass(MetaScreenSettingsRoute::class, MetaScreenSettingsRoute.serializer())
             subclass(ContinueWatchingSettingsRoute::class, ContinueWatchingSettingsRoute.serializer())
             subclass(DownloadsRoute::class, DownloadsRoute.serializer())
+            subclass(CalendarRoute::class, CalendarRoute.serializer())
             subclass(PartyRoute::class, PartyRoute.serializer())
             subclass(DownloadShowRoute::class, DownloadShowRoute.serializer())
             subclass(DownloadChooseSourcesRoute::class, DownloadChooseSourcesRoute.serializer())
@@ -85,6 +88,8 @@ internal fun disposeRouteResources(route: AppRoute) {
         else -> Unit
     }
 }
+
+internal val externalPlayerSupported = AppFeaturePolicy.externalPlayerSupported
 
 internal data class PosterActionTarget(
     val preview: MetaPreview,

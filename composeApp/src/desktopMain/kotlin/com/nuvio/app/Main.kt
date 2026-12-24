@@ -1,9 +1,12 @@
 package com.nuvio.app
 
+import com.nuvio.app.features.autosync.AutoSyncPreferencesDesktop
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.awt.SwingWindow
 import androidx.compose.ui.configureSwingGlobalsForCompose
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -29,9 +32,11 @@ import com.nuvio.app.core.deeplink.handleAppUrl
 import com.nuvio.app.core.diagnostics.SentryInitializer
 import com.nuvio.app.core.ui.DesktopWheelSmoothing
 import com.nuvio.app.core.ui.configureAppImageLoader
+import com.nuvio.app.core.storage.DesktopJnaBootstrap
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.ProvideDesktopPrefetchScheduler
 import com.nuvio.app.core.ui.ProvideDesktopWindowInsets
+import com.nuvio.app.core.ui.platformTouchScroll
 import com.nuvio.app.features.discordrpc.DiscordPresenceManager
 import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.p2p.preloadP2pStreamingEngineAsync
@@ -46,11 +51,15 @@ import com.nuvio.app.features.player.desktop.applyNativeDesktopWindowChrome
 import com.nuvio.app.features.player.desktop.configureMacosWindowBeforePeer
 import com.nuvio.app.features.player.desktop.installDesktopAppFullscreenShortcuts
 import com.nuvio.app.features.settings.installDesktopUiZoomShortcuts
+import com.nuvio.app.features.player.desktop.macosTitleBarDoubleClick
+import com.nuvio.app.features.player.desktop.MacosAppMenuBar
 import com.nuvio.app.features.player.desktop.preloadNativePlayerBridgeAsync
 import com.nuvio.app.features.player.desktop.registerDesktopAppFullscreenToggle
 import com.nuvio.app.features.player.desktop.trackMaximizedBoundsForCurrentScreen
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.AppIconRepository
+import com.nuvio.app.features.settings.LocalAppIconPreview
+import com.nuvio.app.features.settings.WindowsAppShortcutIconUpdater
 import com.nuvio.app.features.settings.applyDesktopRendererPreference
 import com.nuvio.app.features.settings.previewResource
 import com.nuvio.app.features.watchparty.PartyDepartureMode
@@ -76,8 +85,9 @@ import com.nuvio.app.features.tray.DesktopTraySingleClick
 import androidx.compose.ui.window.Tray
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import com.nuvio.app.features.settings.windowIcons
+import com.nuvio.app.features.settings.windowsIconPreview
 import java.awt.Desktop
-import javax.imageio.ImageIO
 import java.awt.Color as AwtColor
 import javax.swing.JComponent
 import javax.swing.JOptionPane
@@ -118,6 +128,7 @@ fun main(args: Array<String>) {
     // touchpad input itself on Windows (see DesktopWheelSmoothing).
     DesktopWheelSmoothing.disableComposeWheelSmoothing()
     SentryInitializer.start()
+    DesktopJnaBootstrap.configure()
     configureDesktopQuickJsLibrary()
     configureDesktopChrome()
     configureLinuxSwingGlobalsBeforeAwt()
@@ -138,6 +149,7 @@ fun main(args: Array<String>) {
     // on the very first Compose frame (matching Android's SharedPreferences behavior).
     ProfileRepository.loadCachedProfiles()
     AppIconRepository.ensureLoaded()
+    AutoSyncPreferencesDesktop.initialize()
     DiscordPresenceManager.start()
     // Waking from sleep re-reads the party; see DesktopPartyLifecycle.
     DesktopPartyLifecycle.start()
@@ -167,45 +179,26 @@ fun main(args: Array<String>) {
         val wasMaximizedOnLastExit = remember { DesktopWindowModeStorage.loadWasMaximized() }
         val savedGeometry = remember { DesktopWindowModeStorage.loadWindowedGeometry() }
         val restoresMaximizedWindowPlacement = DesktopHostOs.current != DesktopHostOs.MACOS
-        val initialPlacement = when {
-            wasFullscreenOnLastExit && DesktopHostOs.current != DesktopHostOs.WINDOWS -> {
-                WindowPlacement.Fullscreen
-            }
-            wasMaximizedOnLastExit == false && savedGeometry != null -> {
+        val windowedPlacement = if (restoresMaximizedWindowPlacement && (wasMaximizedOnLastExit != false || savedGeometry == null)) {
+            WindowPlacement.Maximized
+        } else {
                 WindowPlacement.Floating
             }
-            restoresMaximizedWindowPlacement -> {
-                WindowPlacement.Maximized
-            }
-            else -> WindowPlacement.Floating
-        }
-        val isStartingMaximizedOrFullscreen =
-            initialPlacement == WindowPlacement.Maximized || initialPlacement == WindowPlacement.Fullscreen
-        val maxScreenBounds = remember {
-            runCatching {
-                java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
-            }.getOrNull()
-        }
-        val initialWidth = when {
-            isStartingMaximizedOrFullscreen && maxScreenBounds != null -> maxScreenBounds.width.dp
-            savedGeometry != null -> savedGeometry.width.dp
-            else -> 1280.dp
-        }
-        val initialHeight = when {
-            isStartingMaximizedOrFullscreen && maxScreenBounds != null -> maxScreenBounds.height.dp
-            savedGeometry != null -> savedGeometry.height.dp
-            else -> 820.dp
+        val initialPlacement = if (wasFullscreenOnLastExit && DesktopHostOs.current != DesktopHostOs.WINDOWS) {
+            WindowPlacement.Fullscreen
+        } else {
+            windowedPlacement
         }
         val windowState = rememberWindowState(
-            width = initialWidth,
-            height = initialHeight,
+            width = savedGeometry?.width?.dp ?: 1280.dp,
+            height = savedGeometry?.height?.dp ?: 820.dp,
             position = savedGeometry?.let { WindowPosition.Absolute(x = it.x.dp, y = it.y.dp) }
                 ?: WindowPosition.PlatformDefault,
             // Windows fullscreen is emulated natively (see DesktopAppFullscreenController)
             // rather than driven by WindowPlacement, so it's restored separately below.
             placement = initialPlacement,
         )
-        val fullscreenController = remember { DesktopAppFullscreenController() }
+        val fullscreenController = remember { DesktopAppFullscreenController(windowedPlacement) }
         val windowVisible by DesktopTrayController.windowVisible.collectAsState()
         val trayPreferences by DesktopTrayPreferences.state.collectAsState()
 
@@ -244,43 +237,50 @@ fun main(args: Array<String>) {
         }
         if (smokePlayerUrl == null) DesktopSocialPopupWindow()
 
-        if (windowVisible) SwingWindow(
-            onCloseRequest = {
-                val partyState = WatchPartyRepository.uiState.value
-                val party = partyState.party
-                // Hiding to the tray tears the player down too, so a party is left first either way.
-                if (party != null) {
-                    val isHost = party.hostProfileId == partyState.activeProfileId
-                    val options = if (isHost) {
-                        arrayOf("Leave and transfer", "End party", "Cancel")
-                    } else {
-                        arrayOf("Leave party", "Cancel")
-                    }
-                    val answer = JOptionPane.showOptionDialog(
-                        null,
-                        if (isHost) "Transfer hosting to the next person, or end the party for everyone."
-                        else "You will leave this Watch Together party.",
-                        "Leave Watch Together?",
-                        JOptionPane.DEFAULT_OPTION,
-                        JOptionPane.QUESTION_MESSAGE,
-                        null,
-                        options,
-                        options.last(),
-                    )
-                    val mode = when {
-                        answer == 0 -> PartyDepartureMode.LEAVE_AND_TRANSFER
-                        isHost && answer == 1 -> PartyDepartureMode.END_PARTY
-                        else -> return@SwingWindow
-                    }
-                    runBlocking { WatchPartyRepository.depart(mode) }
+        fun closeApplication() {
+            val partyState = WatchPartyRepository.uiState.value
+            val party = partyState.party
+            // Hiding to the tray tears the player down too, so a party is left first either way.
+            if (party != null) {
+                val isHost = party.hostProfileId == partyState.activeProfileId
+                val options = if (isHost) {
+                    arrayOf("Leave and transfer", "End party", "Cancel")
+                } else {
+                    arrayOf("Leave party", "Cancel")
                 }
-                if (smokePlayerUrl != null) quitApp() else DesktopTrayController.onCloseRequested(::quitApp)
-            },
+                val answer = JOptionPane.showOptionDialog(
+                    null,
+                    if (isHost) "Transfer hosting to the next person, or end the party for everyone."
+                    else "You will leave this Watch Together party.",
+                    "Leave Watch Together?",
+                    JOptionPane.DEFAULT_OPTION,
+                    JOptionPane.QUESTION_MESSAGE,
+                    null,
+                    options,
+                    options.last(),
+                )
+                val mode = when {
+                    answer == 0 -> PartyDepartureMode.LEAVE_AND_TRANSFER
+                    isHost && answer == 1 -> PartyDepartureMode.END_PARTY
+                    else -> return
+                }
+                runBlocking { WatchPartyRepository.depart(mode) }
+            }
+            if (smokePlayerUrl != null) quitApp() else DesktopTrayController.onCloseRequested(::quitApp)
+        }
+
+        if (windowVisible) SwingWindow(
+            onCloseRequest = ::closeApplication,
             title = if (smokePlayerUrl == null) "Nuvio Z" else "Nuvio Z Player Smoke",
             state = windowState,
-            icon = painterResource(appIconState.selected.transparentPreviewResource),
+            icon = remember(appIconState.selected) { windowsIconPreview(appIconState.selected) }
+                ?: painterResource(appIconState.selected.transparentPreviewResource),
             init = ::configureMacosWindowBeforePeer,
         ) {
+            MacosAppMenuBar(
+                onCloseRequest = ::closeApplication,
+                onMinimizeRequest = { windowState.isMinimized = true },
+            )
             SideEffect {
                 window.background = NuvioDesktopNativeBackground
                 window.rootPane.background = NuvioDesktopNativeBackground
@@ -288,19 +288,16 @@ fun main(args: Array<String>) {
                 (window.contentPane as? JComponent)?.isOpaque = true
             }
             LaunchedEffect(window, appIconState.selected) {
-                val backgroundSuffix = "-transparent"
-                val iconPath = "icons/app-icon-${appIconState.selected.key}$backgroundSuffix.png"
-                Thread.currentThread().contextClassLoader.getResourceAsStream(iconPath)?.use { stream ->
-                    ImageIO.read(stream)?.let { image ->
-                        window.iconImages = listOf(image)
-                    }
-                }
+                val images = appIconState.selected.windowIcons()
+                if (images.isNotEmpty()) window.iconImages = images
+                WindowsAppShortcutIconUpdater.refreshCachedIcon(appIconState.selected)
             }
 
             LaunchedEffect(window) {
                 applyNativeDesktopWindowChrome(window)
                 installLinuxExtendedMouseButtons()
                 DesktopWheelSmoothing.install()
+                installWindowsTouchScroll()
                 // Windows fullscreen is emulated natively and isn't reflected by
                 // WindowPlacement, so it must be re-applied once the window peer exists.
                 // Read again rather than the launch-time value: a window re-created from the tray restores
@@ -327,8 +324,11 @@ fun main(args: Array<String>) {
                 var pendingMaximized: Boolean? = null
                 var pendingGeometry: DesktopWindowGeometry? = null
                 var pendingSave: Job? = null
-                snapshotFlow { Triple(windowState.placement, windowState.position, windowState.size) }
-                    .collect { (placement, position, size) ->
+                snapshotFlow {
+                    if (windowState.isMinimized) null else Triple(windowState.placement, windowState.position, windowState.size)
+                }
+                    .collect { state ->
+                        val (placement, position, size) = state ?: return@collect
                         val isFullscreen = fullscreenController.isFullscreen(window, windowState)
                         if (!isFullscreen && restoresMaximizedWindowPlacement) {
                             pendingMaximized = placement == WindowPlacement.Maximized
@@ -409,10 +409,22 @@ fun main(args: Array<String>) {
             }
 
             if (smokePlayerUrl == null) {
+                ClickableHandCursor(window)
                 DesktopWheelSmoothing.FrameDriver()
-                ProvideDesktopPrefetchScheduler {
-                    ProvideDesktopWindowInsets(isFullscreen = windowState.placement == WindowPlacement.Fullscreen) {
-                        App()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .platformTouchScroll()
+                        .macosTitleBarDoubleClick(window = window, windowState = windowState),
+                ) {
+                    ProvideDesktopPrefetchScheduler {
+                        ProvideDesktopWindowInsets(
+                            isFullscreen = windowState.placement == WindowPlacement.Fullscreen,
+                        ) {
+                            CompositionLocalProvider(LocalAppIconPreview provides ::windowsIconPreview) {
+                                MiddleClickAutoscroll { App() }
+                            }
+                        }
                     }
                 }
                 SelfTestOverlay()
@@ -437,6 +449,9 @@ fun main(args: Array<String>) {
 private fun configureDesktopChrome() {
     if (System.getProperty("os.name").contains("mac", ignoreCase = true)) {
         System.setProperty("apple.awt.application.appearance", MacosDarkAquaAppearance)
+        // AWT only installs a window's JMenuBar in the macOS screen menu bar when this is set
+        // before AWT starts; otherwise it would be drawn inside our full-window-content window.
+        System.setProperty("apple.laf.useScreenMenuBar", "true")
     }
 }
 

@@ -1,5 +1,6 @@
 package com.nuvio.app.features.addons
 
+import com.nuvio.app.core.build.appUserAgent
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.network.DesktopIPv4FirstDns
 import com.nuvio.app.core.network.ThroughputWindow
@@ -44,13 +45,21 @@ internal actual object AddonStorage {
     }
 }
 
-private val desktopHttpClient = OkHttpClient.Builder()
+internal val desktopHttpClient = OkHttpClient.Builder()
     .dns(DesktopIPv4FirstDns())
     .connectTimeout(60, TimeUnit.SECONDS)
     .readTimeout(60, TimeUnit.SECONDS)
     .writeTimeout(60, TimeUnit.SECONDS)
     .followRedirects(true)
     .followSslRedirects(true)
+    .addInterceptor { chain ->
+        val request = chain.request()
+        if (request.header("User-Agent") == null) {
+            chain.proceed(request.newBuilder().header("User-Agent", appUserAgent).build())
+        } else {
+            chain.proceed(request)
+        }
+    }
     .build()
 
 private const val truncationSuffix = "\n...[truncated]"

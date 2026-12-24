@@ -57,9 +57,20 @@ internal fun PlayerScreenRuntime.restorePersistedAudioPreference(preference: Per
 
 internal fun PlayerScreenRuntime.refreshAudioTracksIfChanged() {
     val controller = playerController ?: return
-    val currentTracks = controller.getAudioTracks()
-    if (playbackSnapshot.isLoading && currentTracks.isEmpty()) return
-    if (!preferredAudioSelectionApplied || currentTracks != audioTracks) {
+    if (!preferredAudioSelectionApplied) {
+        refreshTracks()
+        return
+    }
+    val tracks = controller.getAudioTracks()
+    if (playbackSnapshot.isLoading && tracks.isEmpty()) return
+    val subTracks = controller.getSubtitleTracks()
+    // The engine caches its track list, so the same instance means nothing changed.
+    val audioChanged = tracks !== audioTracks && tracks != audioTracks
+    val subsChanged = subTracks !== subtitleTracks && (
+        subtitleTracksStructureKey(subTracks) != subtitleTracksStructureKey(subtitleTracks) ||
+            (!useCustomSubtitles && subTracks != subtitleTracks)
+        )
+    if (audioChanged || subsChanged) {
         refreshTracks()
     }
 }

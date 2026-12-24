@@ -469,26 +469,39 @@ internal fun filterAddonSubtitlesForSettings(
     subtitles: List<AddonSubtitle>,
     settings: PlayerSettingsUiState,
 ): List<AddonSubtitle> {
-    val shouldFilter = settings.subtitleStyle.showOnlyPreferredLanguages
-    if (!shouldFilter) return subtitles
+    if (!settings.subtitleStyle.showOnlyPreferredLanguages) return subtitles
 
     val targets = preferredSubtitleTargetsForSettings(settings)
-    if (targets.isEmpty()) return emptyList()
+    if (targets.isEmpty()) return subtitles
 
     return subtitles.filter { subtitle ->
-        targets.any { target ->
-            SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target)
-        }
+        subtitleLanguageKey(subtitle.language) == SubtitleUnknownLanguageKey ||
+            targets.any { target ->
+                SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target)
+            }
     }
 }
 
-internal fun preferredSubtitleTargetsForSettings(settings: PlayerSettingsUiState): List<String> {
-    return resolvePreferredSubtitleLanguageTargets(
+internal fun preferredSubtitleTargetsForSettings(settings: PlayerSettingsUiState): List<String> =
+    preferredSubtitleTargets(
         preferredSubtitleLanguage = settings.preferredSubtitleLanguage,
         secondaryPreferredSubtitleLanguage = settings.secondaryPreferredSubtitleLanguage,
+    )
+
+internal fun preferredSubtitleTargets(
+    preferredSubtitleLanguage: String,
+    secondaryPreferredSubtitleLanguage: String?,
+): List<String> =
+    resolvePreferredSubtitleLanguageTargets(
+        preferredSubtitleLanguage = preferredSubtitleLanguage,
+        secondaryPreferredSubtitleLanguage = secondaryPreferredSubtitleLanguage,
         deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
     ).filterNot { it == SubtitleLanguageOption.FORCED }
-}
+
+internal fun hasPreferredSubtitleLanguage(
+    preferredSubtitleLanguage: String,
+    secondaryPreferredSubtitleLanguage: String?,
+): Boolean = preferredSubtitleTargets(preferredSubtitleLanguage, secondaryPreferredSubtitleLanguage).isNotEmpty()
 
 // Players report ISO 639-2 tags such as "cze" or "slo"; preferences are stored as ISO 639-1.
 internal fun findPreferredAudioTrackIndex(
@@ -498,6 +511,10 @@ internal fun findPreferredAudioTrackIndex(
     for (language in languages) {
         val index = tracks.indexOfFirst { languageMatchesPreference(it.language, language) }
         if (index >= 0) return index
+        val byLabel = tracks.indexOfFirst {
+            normalizeLanguageCode(it.language) == null && audioTrackMatchesLanguage(it, language)
+        }
+        if (byLabel >= 0) return byLabel
     }
     return -1
 }
@@ -547,6 +564,16 @@ internal fun findPersistedAddonSubtitle(
     preference.addonSubtitleUrl?.takeIf { it.isNotBlank() }?.let { url ->
         subtitles.firstOrNull { it.url == url }?.let { return it }
     }
+    // URLs usually change between episodes, but an addon may keep its ids stable: when it
+    // offers several subtitles in one language, the id tells the one the user picked.
+    preference.addonSubtitleId?.takeIf { it.isNotBlank() }?.let { id ->
+        subtitles.firstOrNull { subtitle ->
+            subtitle.id == id && (
+                preference.addonSubtitleAddonName.isNullOrBlank() ||
+                    subtitle.addonName.equals(preference.addonSubtitleAddonName, ignoreCase = true)
+                )
+        }?.let { return it }
+    }
     val language = preference.subtitleLanguage?.takeIf { it.isNotBlank() } ?: return null
     val candidates = subtitles.filter { addonSubtitleMatchesLanguage(it, language) }
     val providerCandidates = preference.addonSubtitleAddonName?.takeIf { it.isNotBlank() }?.let { name ->
@@ -564,13 +591,21 @@ internal fun findPersistedSubtitleTrackIndex(
 ): Int {
     // Z: a track id is a position in one file (mpv's `sid` - "3"), and this preference is kept per
     // show, so the same id in the next episode's release can be another language. Trust the id only
-    // when the stored language and forced flag still agree.
+    // when the stored language and forced flag still agree. Older desktop builds saved no forced
+    // flag; the name still says it (e.g. "English-FORCED-PGS").
+    val storedForced = preference.subtitleIsForced ?: true.takeIf {
+        inferForcedSubtitleTrack(
+            label = preference.subtitleName,
+            language = preference.subtitleLanguage,
+            trackId = null,
+        )
+    }
     val storedLanguage = preference.subtitleLanguage?.takeIf { it.isNotBlank() }
     preference.subtitleTrackId?.takeIf { it.isNotBlank() }?.let { trackId ->
         tracks.firstOrNull { track ->
             track.id == trackId &&
-                (preference.subtitleIsForced == null || track.isForced == preference.subtitleIsForced) &&
-                (storedLanguage == null ||
+                (storedForced == null || track.isForced == storedForced) &&
+                (storedLanguage == null || track.language.isNullOrBlank() ||
                     SubtitleLanguageMatching.matchesLanguageCode(track.language, storedLanguage) ||
                     subtitleTrackMatchesLanguage(track, storedLanguage))
         }?.let { return it.index }
@@ -584,7 +619,7 @@ internal fun findPersistedSubtitleTrackIndex(
     }.orEmpty()
     // Z: the forced flag is honoured both ways - a remembered full track must not come back as the
     // forced-only one that happens to share its language (and sort first).
-    val forcedFiltered = when (preference.subtitleIsForced) {
+    val forcedFiltered = when (storedForced) {
         true -> languageCandidates.filter { index -> tracks[index].isForced }
         false -> languageCandidates.filter { index -> !tracks[index].isForced }.ifEmpty { languageCandidates }
         null -> languageCandidates
@@ -608,7 +643,7 @@ internal fun findPersistedSubtitleTrackIndex(
 
     preference.subtitleName?.takeIf { it.isNotBlank() }?.let { name ->
         val nameMatches = tracks.filter { it.label.equals(name, ignoreCase = true) }
-        val forcedNameMatches = when (preference.subtitleIsForced) {
+        val forcedNameMatches = when (storedForced) {
             true -> nameMatches.filter { it.isForced }
             false -> nameMatches.filter { !it.isForced }.ifEmpty { nameMatches }
             null -> nameMatches
