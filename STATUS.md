@@ -1,4 +1,4 @@
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 ## Tray and Social pop-ups polished (2026-12-23, unreleased, branch `claude/tray-polish`)
 
@@ -21,6 +21,9 @@ back from the tray asks for the foreground once it opens. Pop-ups missed over fu
 `DesktopPopupMotionHarness` (`NUVIO_POPUP_MOTION=1`) measures what is on the screen from outside.
 
 ## Unhappy paths, restarted (2026-12-23, unreleased)
+
+**Desktop debug 144 (2026-12-24):** first debug build with the data-loss fixes and the tray and pop-up work. Shared with mobile 124: a next
+episode whose backups are all spent says none would play, and "Try again" gives up again if the source is still dead.
 
 **Desktop debug 143 (2026-12-23):** the "will not play" screen (option B) and stall switching, shared with mobile debug 123; details
 in mobile `STATUS.md`. The controls page draws the same words and buttons; "Choose another source" opens its Sources panel over
