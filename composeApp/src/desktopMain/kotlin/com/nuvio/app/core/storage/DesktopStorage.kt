@@ -5,6 +5,7 @@ import com.nuvio.app.core.build.AppVersionConfig
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -41,6 +42,10 @@ internal object DesktopStorage {
 
     internal fun wipeExcept(directory: Path) {
         if (!directory.exists()) return
+        // Copies kept by [Store.keepCopy] can hold what is being wiped.
+        Files.list(directory).use { stream ->
+            stream.filter { path -> KEPT_COPY_SUFFIXES.any { path.fileName.toString().endsWith(it) } }.toList()
+        }.forEach(Files::deleteIfExists)
         val files = Files.list(directory).use { stream ->
             stream
                 .filter { Files.isRegularFile(it) && it.fileName.toString().endsWith(STORE_SUFFIX) }
@@ -109,10 +114,15 @@ internal object DesktopStorage {
 
     internal class Store(
         private val file: Path,
+        private val open: (Path) -> InputStream = Files::newInputStream,
     ) {
         private val lock = Any()
         private val properties = Properties()
         private var loaded = false
+
+        /** Changes made while the file could not be read, null for a removed key. Written once it can be. */
+        private val unsaved = mutableMapOf<String, String?>()
+        private var wasUnreadable = false
 
         fun contains(key: String): Boolean = synchronized(lock) {
             ensureLoaded()
@@ -131,7 +141,7 @@ internal object DesktopStorage {
             } else {
                 properties.setProperty(key, value) != value
             }
-            if (changed) persist()
+            if (changed) persist(setOf(key))
         }
 
         fun getBoolean(key: String): Boolean? =
@@ -166,7 +176,7 @@ internal object DesktopStorage {
 
         fun remove(key: String) = synchronized(lock) {
             ensureLoaded()
-            if (properties.remove(key) != null) persist()
+            if (properties.remove(key) != null || !loaded) persist(setOf(key))
         }
 
         fun removeAll(keys: Iterable<String>) = synchronized(lock) {
@@ -175,33 +185,75 @@ internal object DesktopStorage {
             keys.forEach { key ->
                 if (properties.remove(key) != null) changed = true
             }
-            if (changed) persist()
+            if (changed || !loaded) persist(keys.toSet())
         }
 
         fun retainOnly(keys: Set<String>) = synchronized(lock) {
             ensureLoaded()
-            val changed = properties.stringPropertyNames()
-                .filterNot(keys::contains)
-                .map(properties::remove)
-                .isNotEmpty()
-            if (changed) persist()
+            val removed = properties.stringPropertyNames().filterNot(keys::contains)
+            removed.forEach(properties::remove)
+            if (removed.isNotEmpty()) persist(removed.toSet())
         }
 
         fun clearInMemory() = synchronized(lock) {
             properties.clear()
+            unsaved.clear()
             loaded = false
         }
 
+        // Z: a file that cannot be read is not an empty one. Windows Defender, the indexer or a backup tool can hold
+        // it for a moment; that used to load as nothing, and the next change then replaced the real file with that
+        // one value. The downloads list lives in such a file and nothing else has a copy. So: wait for it, and while
+        // it stays blocked keep changes aside instead of writing.
         private fun ensureLoaded() {
             if (loaded) return
-            loaded = true
+            if (!file.exists()) {
+                loaded = true
+                return
+            }
+            val stored = read(attempts = if (wasUnreadable) 1 else READ_ATTEMPTS) ?: run {
+                wasUnreadable = true
+                return
+            }
             properties.clear()
-            if (!file.exists()) return
-            runCatching {
-                Files.newInputStream(file).use { input ->
-                    properties.load(input)
+            properties.putAll(stored)
+            loaded = true
+            if (unsaved.isEmpty()) return
+            // Another part of the app may have started from "nothing there", so what it replaces is kept.
+            keepCopy("blocked")
+            unsaved.forEach { (key, value) ->
+                if (value == null) properties.remove(key) else properties.setProperty(key, value)
+            }
+            unsaved.clear()
+            write()
+        }
+
+        private fun read(attempts: Int): Properties? {
+            repeat(attempts) { attempt ->
+                try {
+                    return Properties().also { stored -> open(file).use(stored::load) }
+                } catch (error: IllegalArgumentException) {
+                    // Damaged rather than blocked: waiting will not help, but it is worth keeping.
+                    log.e(error) { "${file.fileName} is damaged; keeping a copy and starting over" }
+                    keepCopy("damaged")
+                    return Properties()
+                } catch (error: IOException) {
+                    if (attempt == attempts - 1) log.e(error) { "Could not read ${file.fileName}; it will not be overwritten" }
+                    else Thread.sleep(READ_RETRY_MS)
                 }
             }
+            return null
+        }
+
+        private fun keepCopy(reason: String) {
+            runCatching {
+                Files.copy(file, file.resolveSibling("${file.fileName}.$reason"), StandardCopyOption.REPLACE_EXISTING)
+            }.onFailure { log.w(it) { "Could not keep a copy of ${file.fileName}" } }
+        }
+
+        private fun persist(keys: Set<String>) {
+            if (loaded) return write()
+            keys.forEach { key -> unsaved[key] = properties.getProperty(key) }
         }
 
         // Z: a failed write is logged, never thrown. Window geometry is saved on every resize event,
@@ -210,7 +262,7 @@ internal object DesktopStorage {
         // memory, and every write stores the whole file, so the next successful one catches up.
         // Writing a sibling and moving it over the original means a crash mid-write can no longer
         // leave a truncated store behind.
-        private fun persist() {
+        private fun write() {
             try {
                 Files.createDirectories(file.parent)
                 val staging = file.resolveSibling("${file.fileName}.tmp")
@@ -230,4 +282,7 @@ internal object DesktopStorage {
 
     private val log = Logger.withTag("DesktopStorage")
     private const val STORE_SUFFIX = ".properties"
+    private val KEPT_COPY_SUFFIXES = listOf("$STORE_SUFFIX.blocked", "$STORE_SUFFIX.damaged")
+    private const val READ_ATTEMPTS = 10
+    private const val READ_RETRY_MS = 200L
 }

@@ -152,6 +152,7 @@ internal object S2Debrid {
         DirectDebridPlayableResult.MissingApiKey -> "MissingApiKey (the app has no key for this provider)"
         DirectDebridPlayableResult.NotCached -> "NotCached (the provider does not hold this release)"
         DirectDebridPlayableResult.Stale -> "Stale (the app declined to resolve this source)"
+        is DirectDebridPlayableResult.AccountRefused -> "AccountRefused (${result.providerId} turned the account down)"
         DirectDebridPlayableResult.Error -> "Error (the provider call failed)"
     }
 

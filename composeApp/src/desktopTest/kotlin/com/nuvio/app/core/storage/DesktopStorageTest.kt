@@ -56,6 +56,58 @@ class DesktopStorageTest {
     }
 
     @Test
+    fun a_file_that_cannot_be_read_is_never_replaced_by_the_next_change() = withStoreFile { file ->
+        DesktopStorage.Store(file).apply { putString("downloads", "forty episodes"); putString("theme", "dark") }
+        var blocked = true
+        val store = DesktopStorage.Store(file) { path ->
+            if (blocked) throw java.io.IOException("in use by another process") else Files.newInputStream(path)
+        }
+
+        assertNull(store.getString("downloads"))
+        store.putString("window", "maximised")
+        store.remove("theme")
+        assertEquals("maximised", store.getString("window"))
+        assertEquals("forty episodes", DesktopStorage.Store(file).getString("downloads"))
+
+        blocked = false
+        assertEquals("forty episodes", store.getString("downloads"))
+        val reloaded = DesktopStorage.Store(file)
+        assertEquals("forty episodes", reloaded.getString("downloads"))
+        assertEquals("maximised", reloaded.getString("window"))
+        assertNull(reloaded.getString("theme"))
+    }
+
+    @Test
+    fun a_file_blocked_for_a_moment_is_waited_for() = withStoreFile { file ->
+        DesktopStorage.Store(file).putString("downloads", "forty episodes")
+        var refusals = 2
+        val store = DesktopStorage.Store(file) { path ->
+            if (refusals-- > 0) throw java.io.IOException("in use by another process") else Files.newInputStream(path)
+        }
+        assertEquals("forty episodes", store.getString("downloads"))
+    }
+
+    @Test
+    fun a_damaged_file_is_kept_aside() = withStoreFile { file ->
+        val broken = "downloads=\\uZZZZ"
+        Files.writeString(file, broken)
+        val store = DesktopStorage.Store(file)
+        assertNull(store.getString("downloads"))
+        store.putString("theme", "dark")
+        assertEquals(broken, Files.readString(file.resolveSibling("${file.fileName}.damaged")))
+        assertEquals("dark", DesktopStorage.Store(file).getString("theme"))
+    }
+
+    private fun withStoreFile(test: (java.nio.file.Path) -> Unit) {
+        val directory = Files.createTempDirectory("desktop-storage-test")
+        try {
+            test(directory.resolve("preferences.properties"))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun a_write_that_cannot_land_is_kept_in_memory_and_saved_by_the_next_one() {
         val directory = Files.createTempDirectory("desktop-storage-blocked-test")
         val file = directory.resolve("nuvio_window_state.properties")
