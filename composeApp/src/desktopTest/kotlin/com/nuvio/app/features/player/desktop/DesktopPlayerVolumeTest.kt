@@ -51,4 +51,10 @@ class DesktopPlayerVolumeTest {
             ),
         )
     }
+
+    @Test
+    fun `a new player in the same screen stays muted, and otherwise starts at the chosen level`() {
+        assertEquals(0f, startingDesktopPlayerVolumeLevel(currentLevel = 0f, rememberedLevel = 0.4f))
+        assertEquals(0.4f, startingDesktopPlayerVolumeLevel(currentLevel = 0.4f, rememberedLevel = 0.4f))
+    }
 }

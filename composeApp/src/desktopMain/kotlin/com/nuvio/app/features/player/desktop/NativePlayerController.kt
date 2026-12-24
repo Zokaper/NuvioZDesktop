@@ -78,6 +78,10 @@ internal typealias NativePlayerCreate = (
     NativePlayerEventSink,
 ) -> Long
 
+/** The volume the viewer last chose. Muting does not change it. */
+@Volatile
+private var rememberedVolumeLevel: Float = DesktopPlayerVolumeStorage.loadVolumeLevel() ?: 1f
+
 internal class NativePlayerController(
     private val host: NativePlayerHost,
     private val nativeCreate: NativePlayerCreate = { hostViewPtr, source, headers, lavfOptions, playWhenReady, positionMs, fraction, controlsUrl, decoder, rtx, rtxHdr, sink ->
@@ -130,9 +134,6 @@ internal class NativePlayerController(
 
         /** Cap on waiting for the previous player's teardown so a hung one cannot block playback. */
         const val TEARDOWN_WAIT_MS = 5_000L
-
-        @Volatile
-        var rememberedVolumeLevel: Float = DesktopPlayerVolumeStorage.loadVolumeLevel() ?: 1f
 
         /**
          * Cleared for the process the first time the readiness export turns out to be missing.
@@ -1025,7 +1026,7 @@ internal class NativePlayerController(
     private fun applyRememberedVolume() {
         val current = handle
         if (current == 0L) return
-        val level = rememberedVolumeLevel.coerceDesktopPlayerVolumeLevel()
+        val level = startingDesktopPlayerVolumeLevel(currentVolumeLevel, rememberedVolumeLevel)
         currentVolumeLevel = level
         NativePlayerBridge.setVolume(current, level)
         controlsState = controlsState.copy(volumeLevel = level)
@@ -1978,6 +1979,8 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         append(',')
         appendJsonField("volumeLevel", volumeLevel)
         append(',')
+        appendJsonField("unmutedVolumeLevel", rememberedVolumeLevel)
+        append(',')
         appendJsonField("subtitlesLabel", subtitlesLabel)
         append(',')
         appendJsonField("audioLabel", audioLabel)
@@ -2498,6 +2501,8 @@ private fun StringBuilder.appendJsonField(name: String, value: Float?) {
         append("null")
     } else if (name == "holdToSpeedValue") {
         append(value.coerceIn(1f, 4f))
+    } else if (name == "volumeLevel" || name == "unmutedVolumeLevel") {
+        append(value.coerceDesktopPlayerVolumeLevel())
     } else {
         append(value.coerceIn(0f, 1f))
     }

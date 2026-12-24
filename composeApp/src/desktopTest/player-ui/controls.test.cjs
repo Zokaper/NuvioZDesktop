@@ -36,7 +36,7 @@ async function player(t, options) {
 
 const hidden = page => page.locator("#playerRoot").evaluate(el => el.classList.contains("chrome-hidden"));
 const commands = page => page.evaluate(() => window.events.splice(0).map(e => e.type)
-  .filter(type => type !== "keepChromeVisible" && type !== "cursorActivity"));
+  .filter(type => !["keepChromeVisible", "cursorActivity", "didPaintOpening"].includes(type)));
 
 test("the wheel adjusts volume off the timeline and seeks over it or with shift", async t => {
   const page = await player(t);
@@ -155,4 +155,27 @@ test("the wheel leaves scrolling inside player menus alone", async t => {
   await commands(page);
   await page.dispatchEvent("#audioTrackList", "wheel", { deltaY: 100 });
   assert.deepEqual(await commands(page), []);
+});
+
+test("a player that opens muted unmutes to the chosen volume", async t => {
+  const page = await player(t);
+  await page.reload();
+  await page.evaluate(() => {
+    window.playerControls({ controlsVisible: true, volumeLevel: 0, unmutedVolumeLevel: 0.3 });
+    window.events.length = 0;
+  });
+  await page.dispatchEvent("#volumeButton", "click");
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)
+    .filter(e => e.type === "volumeChangeTemporary").map(e => e.value)), [0.3]);
+});
+
+test("only one next episode button shows at a time", async t => {
+  const page = await player(t);
+  const shown = extra => page.evaluate(extra => {
+    window.playerControls({ controlsVisible: true, ...extra });
+    return ["playNextEpisodeButton", "nextEpisodeButton"]
+      .filter(id => getComputedStyle(document.getElementById(id)).display !== "none");
+  }, extra);
+  assert.deepEqual(await shown({ nextEpisodePlayable: true, showNextEpisode: true }), ["nextEpisodeButton"]);
+  assert.deepEqual(await shown({ nextEpisodePlayable: true, showNextEpisode: false }), ["playNextEpisodeButton"]);
 });

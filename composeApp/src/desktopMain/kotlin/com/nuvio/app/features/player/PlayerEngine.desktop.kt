@@ -343,16 +343,18 @@ private fun NativePlayerSurface(
         }
     }
 
-    LaunchedEffect(controller) {
-        while (true) {
-            if (!controller.isReleasing) {
-                val (snapshot, paused) = withContext(Dispatchers.IO) {
-                    controller.snapshot() to controller.isPausedForMediaControls()
+    // Media keys only. Upstream reports the snapshot from this loop as well; here only the guarded loop
+    // below may. A second, unguarded report let a dropped connection count as the end of the episode:
+    // marked watched, saved position moved to the end, and still paused once the connection was back.
+    if (mprisPlayer != null) {
+        LaunchedEffect(controller) {
+            while (true) {
+                if (!controller.isReleasing) {
+                    val paused = withContext(Dispatchers.IO) { controller.isPausedForMediaControls() }
+                    mprisPlayer.setPlaying(!paused)
                 }
-                onSnapshot(snapshot)
-                mprisPlayer?.setPlaying(!paused)
+                delay(250L)
             }
-            delay(250L)
         }
     }
 
@@ -361,6 +363,11 @@ private fun NativePlayerSurface(
         var hasFirstFrame = false
         val endGuard = PrematureEndOfStreamGuard()
         while (true) {
+            // A player on its way out reports position 0, which would overwrite the party's position.
+            if (controller.isReleasing) {
+                delay(250L)
+                continue
+            }
             val rawSnapshot = withContext(Dispatchers.IO) {
                 controller.snapshot()
             }
@@ -402,7 +409,7 @@ private fun NativePlayerSurface(
                 controller.promoteNativeSurface()
                 isSurfacePromoted = true
             }
-            val pollDelayMs = if (hasFirstFrame) 500L else 50L
+            val pollDelayMs = if (hasFirstFrame) 250L else 50L
             delay(pollDelayMs)
         }
     }

@@ -110,4 +110,13 @@ class NativePlayerControlsJsonTest {
             assertEquals(1f, payload.getValue("openingScale").jsonPrimitive.float)
         }
     }
+
+    @Test
+    fun aBoostedVolumeReachesThePageUncapped() {
+        val payload = Json.parseToJsonElement(
+            PlayerControlsState(volumeLevel = 1.5f).toControlsJson(isFullscreen = false),
+        ).jsonObject
+        assertEquals(1.5f, payload.getValue("volumeLevel").jsonPrimitive.float)
+        assertEquals(true, "unmutedVolumeLevel" in payload)
+    }
 }

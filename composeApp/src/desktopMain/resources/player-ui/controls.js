@@ -3593,7 +3593,8 @@ const renderChrome = () => {
     setTextContent(toggleLabel, playPauseLabel || (isPlaying ? "Pause" : "Play"));
   }
   if (playNextEpisodeButton) {
-    playNextEpisodeButton.hidden = !state.nextEpisodePlayable;
+    // Only stands in for the bar's own next button; showing both put two identical icons side by side.
+    playNextEpisodeButton.hidden = !state.nextEpisodePlayable || Boolean(state.showNextEpisode);
     const nextLabel = state.nextEpisodeHeaderLabel || "Next episode";
     setAttr(playNextEpisodeButton, "aria-label", nextLabel);
     setAttr(playNextEpisodeButton, "title", nextLabel);
@@ -4370,6 +4371,19 @@ const finishNextEpisodeCardDrag = () => {
   nextEpisodeCardStartRight =
     Number(getComputedStyle(nextEpisodeCard).getPropertyValue("--hp").replace(/[^0-9.-]/g, ''));
 };
+
+// Losing the window mid-drag puts the card back; only a finished drag dismisses it.
+const clearNextEpisodeCardDrag = () => {
+  if (nextEpisodeCardDragging) {
+    if (nextEpisodeCard.hasPointerCapture(nextEpisodeCardPointerId)) {
+      nextEpisodeCard.releasePointerCapture(nextEpisodeCardPointerId);
+    }
+    nextEpisodeCard.style.right = "";
+  }
+  nextEpisodeCardStartX = null;
+  nextEpisodeCardPointerId = null;
+  nextEpisodeCardDragging = false;
+};
 nextEpisodeCard.addEventListener("pointerup", finishNextEpisodeCardDrag);
 nextEpisodeCard.addEventListener("pointercancel", finishNextEpisodeCardDrag);
 
@@ -4533,6 +4547,9 @@ window.playerControls = nextState => {
   };
   if (typeof state.volumeLevel === "number" && state.volumeLevel > 0) {
     preMuteVolumeLevel = state.volumeLevel;
+  } else if (!hasReceivedPlayerControls && nextState.unmutedVolumeLevel > 0) {
+    // Opened already muted: this page never saw the level to go back to.
+    preMuteVolumeLevel = nextState.unmutedVolumeLevel;
   }
   hasReceivedPlayerControls = true;
   const closeToken = Number(state.closeModalsToken) || 0;
