@@ -12,7 +12,16 @@ Branch `claude/upstream-sync-2026-12`, on top of `claude/unhappy-paths-2`. Now o
 - Seeks are exact now. Check that Watch Together does not feel slower.
 - The cache moved to its own `Nuvio Z` folder, away from official Nuvio's.
 - `PlayerControlsState` is close to the JVM's 255-argument limit. New Z fields go in `PlayerControlsZState`; see mobile `STATUS.md`.
-- Debug **146** is the first desktop build with it, the counterpart of mobile debug 127. Not run in the installed app yet.
+- Debug **146** was built but never published: running it found the bugs below. Debug **147** replaces it.
+- **Run by hand on Windows, 2026-12-25** (unpacked build, one copy without an account and one signed in):
+  - Fixed: a dropped connection counted as the end of the episode (watched, place at the end, paused when back). `NativePlayerSurface`
+    reported snapshots twice, once past `PrematureEndOfStreamGuard`. **Only the guarded loop may report.** In releases since 0.1.31-alpha-z1.
+  - Fixed: Undo after an automatic switch ran out behind the loading screen, and the different-cut check compared the old file with itself.
+  - Fixed: "Downloaded" on a show's page did nothing (never connected, both apps); mute was lost on every reopen; two next buttons; the
+    player notice's second line was never sent; the player page threw on losing focus, which left hold-Space at 2x.
+  - Passed: all three modes, resume, next episode, seeking, tracks, tray, nothing-will-play screen and Try again, slow source (Instant
+    and Streamlined), downloads through a refused source and a cut, Social, Inbox, hosting a party alone, progress sync.
+  - **Not tested:** Trakt (neither debug profile is connected), a party with a guest, gamepad, external players, RTX HDR, MSI update.
 
 ## Tray and Social pop-ups polished (2026-12-23, unreleased, branch `claude/tray-polish`)
 
