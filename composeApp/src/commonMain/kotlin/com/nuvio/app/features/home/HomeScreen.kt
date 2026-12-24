@@ -90,6 +90,7 @@ import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
 import com.nuvio.app.features.watchprogress.buildContinueWatchingEpisodeSubtitle
 import com.nuvio.app.features.watchprogress.continueWatchingEntries
+import com.nuvio.app.features.watchprogress.continueWatchingItemKey
 import com.nuvio.app.features.watchprogress.toContinueWatchingItem
 import com.nuvio.app.features.watchprogress.toUpNextContinueWatchingItem
 import com.nuvio.app.core.ui.DisintegrationRequest
@@ -591,6 +592,7 @@ fun HomeScreen(
             mode = continueWatchingPreferences.sortMode,
         )
     }
+    KeepRowAtStart(continueWatchingListState, continueWatchingItems.firstOrNull()?.let(::continueWatchingItemKey))
     val hasContinueWatchingRows = continueWatchingItems.isNotEmpty() || upcomingItems.isNotEmpty()
 
     LaunchedEffect(activeProfileId) {
@@ -1553,7 +1555,7 @@ internal fun classifyHomeNextUpCandidateMetadata(
     )
 }
 
-private suspend fun resolveHomeNextUpCandidate(
+internal suspend fun resolveHomeNextUpCandidate(
     completedEntry: CompletedSeriesCandidate,
     watchProgressEntries: List<WatchProgressEntry>,
     watchedItems: List<WatchedItem>,
@@ -1825,7 +1827,7 @@ private data class HomeNextUpCandidateResolution(
     val attempt: HomeNextUpResolutionAttempt,
 )
 
-private data class HomeNextUpResolutionAttempt(
+internal data class HomeNextUpResolutionAttempt(
     val resolved: Pair<String, Pair<Long, ContinueWatchingItem>>?,
     val isConclusive: Boolean,
 ) {
@@ -1852,7 +1854,7 @@ private data class HomeNextUpResolutionAttempt(
     }
 }
 
-private fun saveContinueWatchingSnapshots(
+internal fun saveContinueWatchingSnapshots(
     profileId: Int,
     source: WatchProgressSource,
     cacheGeneration: Int,
@@ -1959,7 +1961,7 @@ internal fun CompletedSeriesCandidate.toContinueWatchingSeed(meta: com.nuvio.app
 private fun ContinueWatchingItem.shouldDisplayInContinueWatching(): Boolean =
     isNextUp || progressFraction < 0.995f
 
-private fun CachedNextUpItem.toContinueWatchingItem(
+internal fun CachedNextUpItem.toContinueWatchingItem(
     releaseEpochMs: Long?,
     nowEpochMs: Long,
 ): ContinueWatchingItem {
