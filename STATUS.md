@@ -12,7 +12,7 @@ Branch `claude/upstream-sync-2026-12`, on top of `claude/unhappy-paths-2`. Now o
 - Seeks are exact now. Check that Watch Together does not feel slower.
 - The cache moved to its own `Nuvio Z` folder, away from official Nuvio's.
 - `PlayerControlsState` is close to the JVM's 255-argument limit. New Z fields go in `PlayerControlsZState`; see mobile `STATUS.md`.
-- Not run in the installed app yet.
+- Debug **146** is the first desktop build with it, the counterpart of mobile debug 127. Not run in the installed app yet.
 
 ## Tray and Social pop-ups polished (2026-12-23, unreleased, branch `claude/tray-polish`)
 

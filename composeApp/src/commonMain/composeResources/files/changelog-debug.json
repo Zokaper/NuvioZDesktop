@@ -249,6 +249,10 @@
     {
       "build": 145,
       "text": "Continue Watching shows the right next episode as soon as you open the app, at the front of the row, and the resume pop-up offers the episode you were really on. What you watch, mark or remove without a connection now reaches your account once you are back online. A download that fills up the device says so and keeps what it has. If your debrid account is refused, the message says it is the account. Settings and the downloads list can no longer be wiped when Windows briefly blocks their file."
+    },
+    {
+      "build": 146,
+      "text": "The first desktop build with everything new from upstream. You can use Nuvio Z with a gamepad or just the keyboard, open videos in mpv or VLC, and turn on RTX HDR. You can also browse upcoming episodes in a calendar, rate with stars, connect Plex and Silo servers, skip by chapter, and save subtitle styles with your own fonts. Subtitles that are out of step are now corrected automatically, and skipping lands exactly where you asked. Trakt sync was rebuilt, so check your history and Continue Watching."
     }
   ]
 }
