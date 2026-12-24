@@ -1,5 +1,19 @@
 Last updated: 2026-12-24
 
+## Upstream sync (2026-12-24, unreleased)
+
+Branch `claude/upstream-sync-2026-12`, on top of `claude/unhappy-paths-2`. Now on upstream `0.1.45-beta`. Details and decisions:
+`nuvio-z/Docs/UPSTREAM-SYNC-2026-12-24.md` on the branch of the same name.
+
+- **Building needs a full JDK 25 with `jni.h`** (the JetBrains one under `~/.gradle/jdks`). Android Studio's Java has no headers.
+- Kept ours: tray, single instance, Start with Windows, downloads, installer, settings hub, image scaling, Watch Together.
+- New: gamepad and keyboard navigation, mpv or VLC as external player, RTX HDR, settings search always in view. Social and Downloads
+  have no gamepad support yet and use plain keyboard focus.
+- Seeks are exact now. Check that Watch Together does not feel slower.
+- The cache moved to its own `Nuvio Z` folder, away from official Nuvio's.
+- `PlayerControlsState` is close to the JVM's 255-argument limit. New Z fields go in `PlayerControlsZState`; see mobile `STATUS.md`.
+- Not run in the installed app yet.
+
 ## Tray and Social pop-ups polished (2026-12-23, unreleased, branch `claude/tray-polish`)
 
 Branched from `claude/unhappy-paths-2` at `ab9d3e830`; no backend change. Pop-ups were "janky" for three measured reasons:

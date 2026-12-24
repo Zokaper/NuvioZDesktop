@@ -3,6 +3,7 @@ package com.nuvio.app.features.player.desktop
 import com.nuvio.app.features.player.PartyStatusBridgePerson
 import com.nuvio.app.features.player.PartyStatusBridgeState
 import com.nuvio.app.features.player.PlayerControlsState
+import com.nuvio.app.features.player.PlayerControlsZState
 import com.nuvio.app.features.player.WatchTogetherBridgeInvite
 import com.nuvio.app.features.player.WatchTogetherBridgePerson
 import com.nuvio.app.features.player.WatchTogetherBridgeState
@@ -22,20 +23,22 @@ class NativePlayerControlsJsonTest {
     fun watchTogetherStateAndTheTransportLockReachTheNativeControlsPayload() {
         val payload = Json.parseToJsonElement(
             PlayerControlsState(
-                watchTogether = WatchTogetherBridgeState(
-                    open = true,
-                    stateName = "active",
-                    badge = "incoming",
-                    title = "Mayday",
-                    joinPolicy = 2,
-                    people = listOf(WatchTogetherBridgePerson("You", "", "#111111", true, true, "Playing", "ready")),
-                    inviteTargets = listOf(WatchTogetherBridgeInvite(0, "Seraph", "", state = "sent")),
-                    incomingVisible = true,
-                    incomingName = "Ahmed \"A\"",
+                z = PlayerControlsZState(
+                    watchTogether = WatchTogetherBridgeState(
+                        open = true,
+                        stateName = "active",
+                        badge = "incoming",
+                        title = "Mayday",
+                        joinPolicy = 2,
+                        people = listOf(WatchTogetherBridgePerson("You", "", "#111111", true, true, "Playing", "ready")),
+                        inviteTargets = listOf(WatchTogetherBridgeInvite(0, "Seraph", "", state = "sent")),
+                        incomingVisible = true,
+                        incomingName = "Ahmed \"A\"",
+                    ),
+                    socialNotificationVisible = true,
+                    partyTransportLocked = true,
+                    partyHostName = "Seraph",
                 ),
-                socialNotificationVisible = true,
-                partyTransportLocked = true,
-                partyHostName = "Seraph",
             ).toControlsJson(isFullscreen = false),
         ).jsonObject
 
@@ -61,14 +64,16 @@ class NativePlayerControlsJsonTest {
     fun thePartyStatusPillReplacesTheBannerFieldsInThePayload() {
         val payload = Json.parseToJsonElement(
             PlayerControlsState(
-                partyStatus = PartyStatusBridgeState(
-                    visible = true,
-                    kind = "WaitingForBuffering",
-                    text = "Waiting for Ahmed \"A\" to buffer",
-                    tone = "waiting",
-                    action = "wtDontWait",
-                    actionLabel = "Don't wait",
-                    people = listOf(PartyStatusBridgePerson("Ahmed", "", "#8E24AA")),
+                z = PlayerControlsZState(
+                    partyStatus = PartyStatusBridgeState(
+                        visible = true,
+                        kind = "WaitingForBuffering",
+                        text = "Waiting for Ahmed \"A\" to buffer",
+                        tone = "waiting",
+                        action = "wtDontWait",
+                        actionLabel = "Don't wait",
+                        people = listOf(PartyStatusBridgePerson("Ahmed", "", "#8E24AA")),
+                    ),
                 ),
             ).toControlsJson(isFullscreen = false),
         ).jsonObject
@@ -88,7 +93,7 @@ class NativePlayerControlsJsonTest {
     fun openingScaleSurvivesTheActualControlsPayloadWhileProgressRemainsBounded() {
         for (scale in listOf(0.75f, 1f, 1.4186993f, 2f)) {
             val payload = Json.parseToJsonElement(
-                PlayerControlsState(openingScale = scale, openingProgress = 1.5f)
+                PlayerControlsState(z = PlayerControlsZState(openingScale = scale), openingProgress = 1.5f)
                     .toControlsJson(isFullscreen = false),
             ).jsonObject
             assertEquals(scale, payload.getValue("openingScale").jsonPrimitive.float)
@@ -100,7 +105,7 @@ class NativePlayerControlsJsonTest {
     fun invalidOpeningScalesUseTheDefaultWithoutProducingInvalidJson() {
         for (scale in listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) {
             val payload = Json.parseToJsonElement(
-                PlayerControlsState(openingScale = scale).toControlsJson(isFullscreen = false),
+                PlayerControlsState(z = PlayerControlsZState(openingScale = scale)).toControlsJson(isFullscreen = false),
             ).jsonObject
             assertEquals(1f, payload.getValue("openingScale").jsonPrimitive.float)
         }

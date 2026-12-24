@@ -114,7 +114,11 @@ class TitleDownloadActionBreakpointTest {
             }
             return scene.nodeDescribed(downloadLabel) != null
         } finally {
+            // Moves the pointer off, or the open tooltip keeps the lock every tooltip in this JVM shares.
+            scene.sendPointerEvent(PointerEventType.Move, Offset(-1f, -1f))
+            frames(30)
             scene.close()
+            clock.pump()
         }
     }
 

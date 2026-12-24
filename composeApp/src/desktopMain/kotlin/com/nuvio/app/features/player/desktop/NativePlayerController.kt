@@ -694,7 +694,7 @@ internal class NativePlayerController(
         if (structureKey == lastSentControlsStructureKey) return
         lastSentControlsStructureKey = structureKey
         log.d {
-            "updateControls handle=$current openingScale=${stateWithVolume.openingScale} " +
+            "updateControls handle=$current openingScale=${stateWithVolume.z.openingScale} " +
                 "title=${stateWithVolume.title.take(40)} " +
                 "pos=${stateWithVolume.positionMs} duration=${stateWithVolume.durationMs} " +
                 "speed=${stateWithVolume.playbackSpeedLabel} audioLabel=${stateWithVolume.audioLabel} " +
@@ -2012,7 +2012,7 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         append(',')
         appendJsonField("videoSettingsLabel", videoSettingsLabel)
         append(',')
-        appendJsonField("watchTogetherLabel", watchTogetherLabel)
+        appendJsonField("watchTogetherLabel", z.watchTogetherLabel)
         append(',')
         appendJsonField("playbackErrorTitle", playbackErrorTitle)
         append(',')
@@ -2248,37 +2248,37 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         appendJsonField("openingProgress", openingProgress)
         append(',')
         // Scale is not a progress fraction: the nullable-float writer clamps values to 0..1.
-        append("\"openingScale\":").append(openingScale.takeIf { it.isFinite() && it > 0f } ?: 1f)
+        append("\"openingScale\":").append(z.openingScale.takeIf { it.isFinite() && it > 0f } ?: 1f)
         append(',')
-        appendJsonField("openingStageLabel", openingStageLabel)
+        appendJsonField("openingStageLabel", z.openingStageLabel)
         append(',')
-        appendJsonField("openingAttemptLabel", openingAttemptLabel)
+        appendJsonField("openingAttemptLabel", z.openingAttemptLabel)
         append(',')
-        appendJsonArrayField("openingFacts", openingFacts) { appendOpeningFactJson(it) }
+        appendJsonArrayField("openingFacts", z.openingFacts) { appendOpeningFactJson(it) }
         append(',')
-        appendJsonField("openingOffersManualEscape", openingOffersManualEscape)
+        appendJsonField("openingOffersManualEscape", z.openingOffersManualEscape)
         append(',')
-        appendJsonField("openingManualEscapeLabel", openingManualEscapeLabel)
+        appendJsonField("openingManualEscapeLabel", z.openingManualEscapeLabel)
         append(',')
-        appendJsonField("openingProviderLine", openingProviderLine)
+        appendJsonField("openingProviderLine", z.openingProviderLine)
         append(',')
-        appendJsonField("openingReleaseName", openingReleaseName)
+        appendJsonField("openingReleaseName", z.openingReleaseName)
         append(',')
-        appendPartyStatusJson(partyStatus)
+        appendPartyStatusJson(z.partyStatus)
         append(',')
-        appendWatchTogetherJson(watchTogether)
+        appendWatchTogetherJson(z.watchTogether)
         append(',')
-        appendJsonField("partyTransportLocked", partyTransportLocked)
+        appendJsonField("partyTransportLocked", z.partyTransportLocked)
         append(',')
-        appendJsonField("partyHostName", partyHostName)
+        appendJsonField("partyHostName", z.partyHostName)
         append(',')
-        appendJsonField("socialNotificationVisible", socialNotificationVisible)
+        appendJsonField("socialNotificationVisible", z.socialNotificationVisible)
         append(',')
-        appendJsonField("socialNotificationActor", socialNotificationActor)
+        appendJsonField("socialNotificationActor", z.socialNotificationActor)
         append(',')
-        appendJsonField("socialNotificationMessage", socialNotificationMessage)
+        appendJsonField("socialNotificationMessage", z.socialNotificationMessage)
         append(',')
-        appendJsonArrayField("socialNotificationActions", socialNotificationActions) { append(it.toJsonString()) }
+        appendJsonArrayField("socialNotificationActions", z.socialNotificationActions) { append(it.toJsonString()) }
         append(',')
         appendJsonField("skipPromptVisible", skipPromptVisible)
         append(',')
@@ -2312,7 +2312,7 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         append(',')
         appendJsonField("showVideoSettings", showVideoSettings)
         append(',')
-        appendJsonField("showWatchTogether", showWatchTogether)
+        appendJsonField("showWatchTogether", z.showWatchTogether)
         append(',')
         appendJsonField("showSources", showSources)
         append(',')

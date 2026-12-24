@@ -58,7 +58,7 @@ jobs:
           mkdir -p "${HOME}/.gradle"
           {
             echo 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8'
-            echo 'kotlin.daemon.jvmargs=-Xmx3g'
+            echo 'kotlin.daemon.jvmargs=-Xmx6g'
           } >> "${HOME}/.gradle/gradle.properties"
 
       - name: Configure runtime properties
@@ -209,7 +209,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -220,7 +220,7 @@ jobs:
           mkdir -p "${HOME}/.gradle"
           {
             echo 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8'
-            echo 'kotlin.daemon.jvmargs=-Xmx3g'
+            echo 'kotlin.daemon.jvmargs=-Xmx6g'
           } >> "${HOME}/.gradle/gradle.properties"
 
       - name: Configure runtime properties

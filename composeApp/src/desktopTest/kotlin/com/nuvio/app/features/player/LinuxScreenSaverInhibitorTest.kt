@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import kotlin.io.path.createTempDirectory
 import org.freedesktop.dbus.connections.impl.DBusConnection
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
 import org.freedesktop.dbus.types.UInt32
@@ -24,12 +25,13 @@ class LinuxScreenSaverInhibitorTest {
     fun startBus() {
         assumeTrue(System.getProperty("os.name").contains("linux", ignoreCase = true))
         assumeTrue(File("/usr/bin/dbus-daemon").canExecute())
-        directory = File("build/tmp/screensaver-test-${System.nanoTime()}").apply { mkdirs() }
+        directory = createTempDirectory("nz-bus").toFile()
         address = "unix:path=${directory.absolutePath}/bus"
         daemon = ProcessBuilder("dbus-daemon", "--session", "--nofork", "--address=$address", "--print-address")
             .redirectErrorStream(true)
             .start()
-        daemon.inputStream.bufferedReader().readLine()
+        val printed = daemon.inputStream.bufferedReader().readLine().orEmpty()
+        check(printed.startsWith("unix:")) { "dbus-daemon did not start: $printed" }
         services = DBusConnectionBuilder.forAddress(address).withShared(false).build()
     }
 

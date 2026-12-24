@@ -298,7 +298,30 @@ fun SettingsScreen(
                 .takeIf { it.isEnabledByPolicy() }
                 ?: SettingsPage.Root
         }
-        val previousPage = page.previousPage()
+        // The query lives here, above the two layouts, so a window resize keeps it. On desktop Back from a
+        // page opened by search returns to the results (upstream 7467dad12).
+        var searchQuery by rememberSaveable { mutableStateOf("") }
+        var searchResultPage by rememberSaveable { mutableStateOf<String?>(null) }
+        val searching = isDesktop && page == SettingsPage.Root && searchQuery.isNotEmpty()
+        val previousPage = if (isDesktop && searchQuery.isNotEmpty() && page.name == searchResultPage) {
+            SettingsPage.Root
+        } else {
+            page.previousPage()
+        }
+
+        fun openPage(target: SettingsPage) {
+            if (target == SettingsPage.Root) revealAdvancedForSearch = false
+            if (searching && target != SettingsPage.Root) searchResultPage = target.name
+            currentPage = target.name
+        }
+
+        fun navigateBack() {
+            if (searching) {
+                searchQuery = ""
+                return
+            }
+            previousPage?.let(::openPage)
+        }
 
         LaunchedEffect(page, currentPage) {
             if (page.name != currentPage) {
@@ -306,12 +329,11 @@ fun SettingsScreen(
             }
         }
 
-        LaunchedEffect(rootActionRequests, rootActionsEnabled, page) {
+        LaunchedEffect(rootActionRequests, rootActionsEnabled, page, searching) {
             rootActionRequests.collect {
                 if (!rootActionsEnabled) return@collect
-                val pageToOpen = page.previousPage()
-                if (pageToOpen != null) {
-                    currentPage = pageToOpen.name
+                if (previousPage != null || searching) {
+                    navigateBack()
                 } else {
                     scrollToTopRequests.tryEmit(Unit)
                 }
@@ -344,8 +366,8 @@ fun SettingsScreen(
         // Re-registered on every page change so the active page's handler is on top of the Escape stack.
         key(page) {
             PlatformBackHandler(
-                enabled = previousPage != null && rootActionsEnabled,
-                onBack = { previousPage?.let { currentPage = it.name } },
+                enabled = (previousPage != null || searching) && rootActionsEnabled,
+                onBack = ::navigateBack,
             )
         }
 
@@ -357,10 +379,10 @@ fun SettingsScreen(
                 page = page,
                 topChromePadding = topChromePadding,
                 scrollToTopRequests = scrollToTopRequests,
-                onPageChange = {
-                    if (it == SettingsPage.Root) revealAdvancedForSearch = false
-                    currentPage = it.name
-                },
+                settingsSearchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                onPageChange = ::openPage,
+                onNavigateBack = ::navigateBack,
                 onSearchNavigation = { revealAdvancedForSearch = true },
                 onPlaybackModeClick = { showRootPlaybackModeDialog = true },
                 showLoadingOverlay = playerSettingsUiState.showLoadingOverlay,
@@ -432,10 +454,10 @@ fun SettingsScreen(
                 isTabletLayout = maxWidth >= 768.dp,
                 topChromePadding = topChromePadding,
                 scrollToTopRequests = scrollToTopRequests,
-                onPageChange = {
-                    if (it == SettingsPage.Root) revealAdvancedForSearch = false
-                    currentPage = it.name
-                },
+                settingsSearchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                onPageChange = ::openPage,
+                onNavigateBack = ::navigateBack,
                 onSearchNavigation = { revealAdvancedForSearch = true },
                 onPlaybackModeClick = { showRootPlaybackModeDialog = true },
                 showLoadingOverlay = playerSettingsUiState.showLoadingOverlay,
@@ -528,7 +550,10 @@ private fun MobileSettingsScreen(
     isTabletLayout: Boolean = false,
     topChromePadding: Dp? = null,
     scrollToTopRequests: Flow<Unit>,
+    settingsSearchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     onPageChange: (SettingsPage) -> Unit,
+    onNavigateBack: () -> Unit,
     onSearchNavigation: () -> Unit,
     onPlaybackModeClick: () -> Unit,
     showLoadingOverlay: Boolean,
@@ -602,8 +627,7 @@ private fun MobileSettingsScreen(
 ) {
     val saveableStateHolder = rememberSaveableStateHolder()
     saveableStateHolder.SaveableStateProvider(page.name) {
-        var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-        var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
+        var rootSearchVisible by rememberSaveable { mutableStateOf(isDesktop) }
         var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
         val listState = rememberLazyListState()
         val hapticFeedback = LocalHapticFeedback.current
@@ -703,11 +727,10 @@ private fun MobileSettingsScreen(
             onReorder = ::moveSettingsListRow,
         ) {
             stickyHeader {
-                val previousPage = page.previousPage()
                 NuvioScreenHeader(
                     title = stringResource(page.titleRes),
                     topPadding = topChromePadding,
-                    onBack = previousPage?.let { { onPageChange(it) } },
+                    onBack = page.previousPage()?.let { onNavigateBack },
                 )
             }
 
@@ -719,7 +742,7 @@ private fun MobileSettingsScreen(
                         isTablet = false,
                         showSearchField = rootSearchVisible,
                         animateSearchField = rootSearchRevealAnimating,
-                        onQueryChange = { settingsSearchQuery = it },
+                        onQueryChange = onSearchQueryChange,
                         onTargetClick = { openSearchTarget(it) },
                     )
                     if (settingsSearchQuery.isBlank()) {
@@ -968,7 +991,10 @@ private fun TabletSettingsScreen(
     page: SettingsPage,
     topChromePadding: Dp? = null,
     scrollToTopRequests: Flow<Unit>,
+    settingsSearchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     onPageChange: (SettingsPage) -> Unit,
+    onNavigateBack: () -> Unit,
     onSearchNavigation: () -> Unit,
     onPlaybackModeClick: () -> Unit,
     showLoadingOverlay: Boolean,
@@ -1086,6 +1112,7 @@ private fun TabletSettingsScreen(
                         icon = category.icon,
                         selected = category == activeCategory,
                         onClick = {
+                            if (isDesktop) onSearchQueryChange("")
                             if (category != activeCategory || page != SettingsPage.Root) {
                                 selectedCategory = category.name
                                 navBarScrollState?.expand()
@@ -1105,8 +1132,7 @@ private fun TabletSettingsScreen(
         }
 
         saveableStateHolder.SaveableStateProvider(page.name) {
-            var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-            var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
+            var rootSearchVisible by rememberSaveable { mutableStateOf(isDesktop) }
             var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
             val hapticFeedback = LocalHapticFeedback.current
             val hapticScope = rememberCoroutineScope()
@@ -1208,7 +1234,6 @@ private fun TabletSettingsScreen(
                     ),
                 ) {
                     item {
-                        val previousPage = page.previousPage()
                         TabletPageHeader(
                             title = if (page == SettingsPage.Root) {
                                 if (settingsSearchQuery.isBlank()) {
@@ -1219,8 +1244,8 @@ private fun TabletSettingsScreen(
                             } else {
                                 stringResource(page.titleRes)
                             },
-                            showBack = previousPage != null,
-                            onBack = { previousPage?.let(onPageChange) },
+                            showBack = page.previousPage() != null,
+                            onBack = onNavigateBack,
                         )
                     }
                     when (page) {
@@ -1231,7 +1256,7 @@ private fun TabletSettingsScreen(
                                 isTablet = true,
                                 showSearchField = rootSearchVisible,
                                 animateSearchField = rootSearchRevealAnimating,
-                                onQueryChange = { settingsSearchQuery = it },
+                                onQueryChange = onSearchQueryChange,
                                 onTargetClick = { openSearchTarget(it) },
                             )
                             if (settingsSearchQuery.isBlank()) {

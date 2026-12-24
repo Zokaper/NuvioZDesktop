@@ -21,8 +21,8 @@ class AppIconOptionTest {
     }
 
     @Test
-    fun shortlistedCatalogueContainsSevenIcons() {
-        assertEquals(7, AppIconOption.entries.size)
+    fun shortlistedCatalogueContainsSixIcons() {
+        assertEquals(6, AppIconOption.entries.size)
     }
 
     @Test

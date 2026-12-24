@@ -5,6 +5,7 @@ import com.nuvio.app.features.player.JoinPolicyControl
 import com.nuvio.app.features.player.PartyConnectionChip
 import com.nuvio.app.features.player.PartyStatusBridgeState
 import com.nuvio.app.features.player.PlayerControlsState
+import com.nuvio.app.features.player.PlayerControlsZState
 import com.nuvio.app.features.player.partyStatusBridgeState
 import com.nuvio.app.features.player.WatchTogetherBridgeInvite
 import com.nuvio.app.features.player.WatchTogetherHostSettings
@@ -168,12 +169,14 @@ class PlayerUiGallery {
                 episodeText = "",
                 controlsVisible = !name.endsWith("-compact"),
                 showOpeningOverlay = false,
-                showWatchTogether = true,
                 showSources = true,
                 durationMs = 7_200_000,
                 positionMs = 1_800_000,
-                watchTogether = watchTogether,
-                partyStatus = partyStatus,
+                z = PlayerControlsZState(
+                    showWatchTogether = true,
+                    watchTogether = watchTogether,
+                    partyStatus = partyStatus,
+                ),
             ).toControlsJson(isFullscreen = false)
             val page = html.replace(
                 "<script src=\"controls.js\"></script>",

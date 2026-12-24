@@ -443,7 +443,7 @@ class PromoRenderHarness {
             isPlaying = true,
             controlsVisible = true,
             showSources = true,
-            showWatchTogether = true,
+            z = com.nuvio.app.features.player.PlayerControlsZState(showWatchTogether = true),
             durationMs = sintel.durationMs,
             positionMs = 7 * 60_000L + 48_000L,
         )
@@ -510,11 +510,11 @@ class PromoRenderHarness {
         fun bridge(p: com.nuvio.app.features.player.WatchTogetherPanelState, open: Boolean) =
             com.nuvio.app.features.player.watchTogetherBridgeState(p, open = open, inviteCode = "MX7Q4KRT2WLA")
         val states = mapOf(
-            "watching" to base.copy(watchTogether = bridge(panel(null, null), open = false)),
-            "request" to base.copy(watchTogether = bridge(panel(null, request), open = false), partyStatus = pill(true, false)),
-            "request-open" to base.copy(watchTogether = bridge(panel(null, request), open = true), partyStatus = pill(true, true)),
-            "together" to base.copy(watchTogether = bridge(panel(together, null), open = true)),
-            "together-closed" to base.copy(watchTogether = bridge(panel(together, null), open = false)),
+            "watching" to base.copy(z = base.z.copy(watchTogether = bridge(panel(null, null), open = false))),
+            "request" to base.copy(z = base.z.copy(watchTogether = bridge(panel(null, request), open = false), partyStatus = pill(true, false))),
+            "request-open" to base.copy(z = base.z.copy(watchTogether = bridge(panel(null, request), open = true), partyStatus = pill(true, true))),
+            "together" to base.copy(z = base.z.copy(watchTogether = bridge(panel(together, null), open = true))),
+            "together-closed" to base.copy(z = base.z.copy(watchTogether = bridge(panel(together, null), open = false))),
         )
         val dir = File(outDir, "player").apply { mkdirs() }
         dir.listFiles { f -> f.name.endsWith(".json") }?.forEach(File::delete)
