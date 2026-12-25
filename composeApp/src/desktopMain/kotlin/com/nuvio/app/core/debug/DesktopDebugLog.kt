@@ -133,9 +133,20 @@ object DesktopDebugLog {
 
         private val pending = ByteArrayOutputStream()
 
+        /**
+         * False once the console has refused a write, which it always does in the installed app: there
+         * is no console. Its buffer then never empties, so every further byte tried to flush it and
+         * built an IOException with the caller's whole stack - a millisecond a line, on the UI thread.
+         */
+        private var consoleWorks = true
+
         @Synchronized
         override fun write(b: Int) {
-            console.write(b)
+            if (consoleWorks) console.write(b)
+            keep(b)
+        }
+
+        private fun keep(b: Int) {
             if (b == '\n'.code) {
                 flushLine()
             } else if (b != '\r'.code) {
@@ -145,12 +156,14 @@ object DesktopDebugLog {
 
         @Synchronized
         override fun write(bytes: ByteArray, offset: Int, length: Int) {
-            for (index in offset until offset + length) write(bytes[index].toInt())
+            if (consoleWorks) console.write(bytes, offset, length)
+            for (index in offset until offset + length) keep(bytes[index].toInt())
         }
 
         @Synchronized
         override fun flush() {
-            console.flush()
+            // `checkError` flushes too, and is the only way a PrintStream admits a failed write.
+            if (consoleWorks && console.checkError()) consoleWorks = false
             // Deliberately does not flush `pending`: a partial line stays buffered until its
             // newline arrives, so it is written once, whole, with one timestamp.
         }

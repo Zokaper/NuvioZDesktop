@@ -39,6 +39,14 @@ internal object EdtStallWatchdog {
     /** Deep enough to cross Compose's dispatch into the call that is actually blocking. */
     private const val STACK_DEPTH = 20
 
+    /** A stall this long is a freeze someone sees, and its two end stacks say too little about it. */
+    private const val BREAKDOWN_THRESHOLD_MS = 300L
+
+    /** Five seconds of samples. A longer stall is described by its first five. */
+    private const val MAX_SAMPLES = 250
+
+    private const val BREAKDOWN_LINES = 8
+
     @Volatile
     private var eventThread: Thread? = null
 
@@ -68,15 +76,17 @@ internal object EdtStallWatchdog {
             // then its first paint - and only the pair shows that.
             var opening: Array<StackTraceElement>? = null
             var closing: Array<StackTraceElement>? = null
+            val samples = ArrayList<Array<StackTraceElement>>()
             while (ranAt.get() == 0L) {
                 Thread.sleep(SAMPLE_INTERVAL_MS)
                 if (elapsedMs(postedAt) < REPORT_THRESHOLD_MS) continue
                 val sample = eventThread?.stackTrace ?: continue
                 if (opening == null) opening = sample else closing = sample
+                if (samples.size < MAX_SAMPLES) samples += sample
             }
 
             val stalledMs = (ranAt.get() - postedAt) / 1_000_000L
-            if (stalledMs >= REPORT_THRESHOLD_MS) report(stalledMs, opening, closing)
+            if (stalledMs >= REPORT_THRESHOLD_MS) report(stalledMs, opening, closing, samples)
             Thread.sleep(IDLE_POLL_MS)
         }
     }
@@ -87,6 +97,7 @@ internal object EdtStallWatchdog {
         stalledMs: Long,
         opening: Array<StackTraceElement>?,
         closing: Array<StackTraceElement>?,
+        samples: List<Array<StackTraceElement>>,
     ) {
         val newline = System.lineSeparator()
         val text = buildString {
@@ -106,10 +117,41 @@ internal object EdtStallWatchdog {
                 append(newline)
                 append(format(closing, newline))
             }
+            if (stalledMs >= BREAKDOWN_THRESHOLD_MS) {
+                stallBreakdown(samples, BREAKDOWN_LINES).forEach { line ->
+                    append(newline)
+                    append("  ")
+                    append(line)
+                }
+            }
         }
         log.w { text }
     }
 
     private fun format(stack: Array<StackTraceElement>, newline: String): String =
         stack.take(STACK_DEPTH).joinToString(separator = newline) { frame -> "    at $frame" }
+}
+
+/**
+ * Where a long stall went: the share of samples spent loading classes, then the Nuvio frames that
+ * were running, most frequent first.
+ *
+ * Each sample counts once, for its innermost Nuvio frame, or for its top frame when Nuvio is not on
+ * the stack at all. The event-queue wrappers are on every stack, so they are never the answer.
+ */
+internal fun stallBreakdown(samples: List<Array<StackTraceElement>>, maxLines: Int): List<String> {
+    if (samples.isEmpty()) return emptyList()
+    fun percent(count: Int): Int = count * 100 / samples.size
+    val classLoading = samples.count { stack ->
+        stack.any { frame -> frame.className == "java.lang.ClassLoader" && frame.methodName == "loadClass" }
+    }
+    val places = samples.mapNotNull { stack ->
+        stack.firstOrNull { frame ->
+            frame.className.startsWith("com.nuvio.app.") && frame.methodName != "dispatchEvent"
+        } ?: stack.firstOrNull()
+    }.groupingBy { it.toString() }.eachCount()
+    return listOf("breakdown: ${samples.size} samples, class loading ${percent(classLoading)}%") +
+        places.entries.sortedByDescending { it.value }.take(maxLines).map { (place, count) ->
+            "  ${percent(count)}% $place"
+        }
 }

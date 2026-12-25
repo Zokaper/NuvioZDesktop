@@ -23,6 +23,19 @@ Branch `claude/upstream-sync-2026-12`, on top of `claude/unhappy-paths-2`. Now o
     and Streamlined), downloads through a refused source and a cut, Social, Inbox, hosting a party alone, progress sync.
   - **Not tested:** Trakt (neither debug profile is connected), a party with a guest, gamepad, external players, RTX HDR, MSI update.
 
+## UI freezes (2026-12-25, unreleased, branch `claude/ui-freezes`)
+
+From the `(EdtStall)` lines of 112 debug logs. Compiled and unit-tested outside Gradle; **not run in the app yet**.
+
+- **Source list, and coming back from the player** (0.25-0.77 s, 27 logs): every release was re-read on the UI thread. The answers are now
+  kept, and read in the background before the list is shown (`SourceFactsExtractor`, `RecentValues`). Shared code, so mobile gets it too.
+- **Opening a profile** (about 1.1 s, 58 logs): mostly Java loading classes. `DesktopClassWarmup` loads them in the background from one second
+  after the window opens, without initialising any. Opening a title and the player should gain too.
+- **Debug builds only:** every log line cost 2.5-3.8 ms because the installed app has no console and each byte threw. Now 0.03 ms.
+- A stall over 300 ms now logs a `breakdown:` with the share of class loading and the Nuvio code that was running.
+- Already fixed in debug 147: the 1-2 s freeze as a video opens (`snapshot()` read mpv on the UI thread).
+- Not fixed: launch itself (2-3 s, before Home), and 0.3-6 s when Windows changes the display (monitor off or on, sleep).
+
 ## Tray and Social pop-ups polished (2026-12-23, unreleased, branch `claude/tray-polish`)
 
 Branched from `claude/unhappy-paths-2` at `ab9d3e830`; no backend change. Pop-ups were "janky" for three measured reasons:
