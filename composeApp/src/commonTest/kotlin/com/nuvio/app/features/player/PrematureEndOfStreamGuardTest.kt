@@ -177,6 +177,14 @@ class PrematureEndOfStreamGuardTest {
     }
 
     @Test
+    fun anEndReachedWhileNobodyWasLookingIsBelieved() {
+        val guard = PrematureEndOfStreamGuard()
+        val seeks = PlayerSeekLog()
+        guard.evaluate(source, playing(600_000L), nowMs = 0L, seeks = seeks)
+        assertEquals(Decision.Pass, guard.evaluate(source, ended(durationMs), nowMs = 2_500_000L, seeks = seeks))
+    }
+
+    @Test
     fun draggingToTheEndStillEnds() {
         val guard = PrematureEndOfStreamGuard()
         val seeks = PlayerSeekLog()

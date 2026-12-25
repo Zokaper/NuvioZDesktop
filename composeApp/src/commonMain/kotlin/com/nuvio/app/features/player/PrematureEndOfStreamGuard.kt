@@ -157,7 +157,9 @@ internal class PrematureEndOfStreamGuard(
         val from = intendedMs() ?: return false
         val since = if (seekHasLanded) lastLiveAtMs else seekSeenAtMs
         val mayHaveMoved = !seekHasLanded || lastLiveWasPlaying
-        val passed = if (mayHaveMoved) (nowMs - since).coerceIn(0L, MAX_UNSEEN_MS) else 0L
+        // Nobody was looking for a while, so it may well have played there: a phone in the background.
+        if (mayHaveMoved && nowMs - since > MAX_UNSEEN_MS) return false
+        val passed = if (mayHaveMoved) (nowMs - since).coerceAtLeast(0L) else 0L
         return snapshot.positionMs - from > passed * MAX_SPEED + JUMP_SLACK_MS
     }
 
@@ -191,7 +193,7 @@ internal class PrematureEndOfStreamGuard(
         private const val JUMP_SLACK_MS = 10_000L
         private const val MAX_SPEED = 4L
 
-        /** Longer than any gap between two reports, short enough that a laptop's sleep proves nothing. */
+        /** Longer than any gap between two reports while someone is watching. */
         private const val MAX_UNSEEN_MS = 30_000L
 
         /** Below this a duration is a placeholder clip, which `WatchingPolicies` already ignores. */

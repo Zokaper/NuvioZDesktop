@@ -1848,9 +1848,7 @@ private:
     void cleanupUiResources() {
         // ⚠ **Nothing may be dispatched on this thread after this.** WebView2 still has messages queued
         // here, and handling one for a closed controller is an access violation inside its own code
-        // (Controller::SyncVisibility, runtime 159, 2026-12-25). It took the whole app down when a
-        // source died while its controls were still being created. WM_QUIT alone does not prevent it:
-        // that is only seen once the queue is empty.
+        // too. WM_QUIT alone does not prevent it: that is only seen once the queue is empty. See sendUiTask.
         uiFinished = true;
         if (messageHwnd) {
             KillTimer(messageHwnd, NUVIO_TIMER_ID);
@@ -1902,32 +1900,39 @@ private:
             return;
         }
 
-        auto done = std::make_shared<bool>(false);
-        auto doneMutex = std::make_shared<std::mutex>();
-        auto doneCv = std::make_shared<std::condition_variable>();
+        // ⚠ **Queued, never sent.** A sent message is delivered in the middle of whatever Windows call
+        // the thread happens to be in, including one WebView2 makes halfway through its own work. The
+        // shutdown task then closed the controller under WebView2's feet and the app died the moment that
+        // call returned (Controller::SyncVisibility, 2026-12-25; a source that fails at once hits it one
+        // time in five). A queued one runs between messages, when WebView2 is not on the stack.
+        HANDLE rawDone = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!rawDone) return;
+        std::shared_ptr<void> done(rawDone, [](void *handle) { CloseHandle(handle); });
         {
             std::lock_guard<std::mutex> lock(uiTaskMutex);
-            uiTasks.push_back([task = std::move(task), done, doneMutex, doneCv]() mutable {
+            uiTasks.push_back([task = std::move(task), done]() mutable {
                 task();
-                {
-                    std::lock_guard<std::mutex> doneLock(*doneMutex);
-                    *done = true;
-                }
-                doneCv->notify_one();
+                SetEvent(done.get());
             });
         }
-        // Both of these were unbounded, so a UI thread that had stopped pumping (already quit, or
-        // stuck inside WebView2 teardown) blocked the caller forever. During shutdown that left the
-        // player's windows alive on top of the AWT host, swallowing all input while video kept
-        // playing. Bound both: a stalled UI thread now costs a short delay, not a permanent hang.
-        DWORD_PTR sendResult = 0;
-        SendMessageTimeoutW(
-            messageHwnd, WM_NUVIO_TASK, 0, 0,
-            SMTO_ABORTIFHUNG | SMTO_NORMAL, kUiTaskTimeoutMs, &sendResult
-        );
+        PostMessageW(messageHwnd, WM_NUVIO_TASK, 0, 0);
 
-        std::unique_lock<std::mutex> waitLock(*doneMutex);
-        doneCv->wait_for(waitLock, std::chrono::milliseconds(kUiTaskTimeoutMs), [&]() { return *done; });
+        // Bounded: a UI thread that has stopped pumping (already quit, or stuck inside WebView2 teardown)
+        // must cost a short delay, not a permanent hang. That once left the player's windows alive on top
+        // of the AWT host, swallowing all input while video kept playing. Messages sent to this thread are
+        // still answered meanwhile, because the task may be destroying a child of one of its windows.
+        const ULONGLONG deadline = GetTickCount64() + kUiTaskTimeoutMs;
+        for (;;) {
+            const ULONGLONG now = GetTickCount64();
+            if (now >= deadline) return;
+            HANDLE handle = done.get();
+            const DWORD woke = MsgWaitForMultipleObjectsEx(
+                1, &handle, (DWORD)(deadline - now), QS_SENDMESSAGE, MWMO_INPUTAVAILABLE
+            );
+            if (woke != WAIT_OBJECT_0 + 1) return;
+            MSG msg = {};
+            PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+        }
     }
 
     void startWebView(const std::string &controlsUrl) {
