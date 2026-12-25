@@ -23,6 +23,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
@@ -65,6 +66,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.AppPresenceState
 import com.nuvio.app.core.ui.PresenceSnapshot
 import com.nuvio.app.core.debug.PlaybackDebugSettings
@@ -119,6 +121,7 @@ import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.streams.streamAddonInstanceId
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.isIos
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -1361,7 +1364,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 playbackSnapshot
             } else {
                 playbackSnapshot.copy(playbackSpeed = nominalPlaybackSpeed)
-            },
+            }.let { if (it.durationMs > 0L) it else it.copy(durationMs = reopenedDurationMs) },
             displayedPositionMs = displayedPositionMs,
             metrics = metrics,
             resizeMode = resizeMode,
@@ -1488,6 +1491,20 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 controlsActivityTick += 1
             },
         )
+    }
+    // The spinner lives in the play button, so with the controls hidden a stalled video looked like a frozen app.
+    // Held back a moment: a skip inside the buffer is not a wait.
+    val waitingUnseen = playbackSnapshot.isLoading && shouldPlay && firstFrameReached && errorMessage == null &&
+        !controlsVisible && !folded && !isInPip && !isPanelOpen && activeTorrentInfoHash == null
+    var showWaiting by remember { mutableStateOf(false) }
+    LaunchedEffect(waitingUnseen) {
+        if (waitingUnseen) delay(500)
+        showWaiting = waitingUnseen
+    }
+    AnimatedVisibility(visible = showWaiting && waitingUnseen, enter = fadeIn(), exit = fadeOut()) {
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            NuvioLoadingIndicator(color = Color.White, modifier = Modifier.size(metrics.playIconSize))
+        }
     }
     AnimatedVisibility(
         visible = folded && playerControlsLocked && !isInPip,
