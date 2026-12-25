@@ -4469,9 +4469,23 @@ timeLabel.addEventListener("click", () => {
   renderChrome();
 });
 
+// When a link has died, mpv gives up on a skip by going to the very end. Nuvio renews the link within a few
+// seconds and carries on from the place asked for, so the bar must not run to the end and back meanwhile.
+const LOST_END_HOLD_MS = 5000;
+let lostEndSince = 0;
+const isLostEnd = (durationMs, positionMs) => {
+  const jumped = durationMs > 60000 && state.durationMs === durationMs &&
+    positionMs >= durationMs - 1000 && state.positionMs < durationMs - 60000;
+  if (!jumped) lostEndSince = 0;
+  else if (!lostEndSince) lostEndSince = Date.now();
+  return jumped && Date.now() - lostEndSince < LOST_END_HOLD_MS;
+};
+
 window.playerUpdate = update => {
   const durationMs = Math.round((Number(update.duration) || 0) * 1000);
-  const positionMs = Math.round((Number(update.position) || 0) * 1000);
+  const reportedPositionMs = Math.round((Number(update.position) || 0) * 1000);
+  const lostEnd = isLostEnd(durationMs, reportedPositionMs);
+  const positionMs = lostEnd ? state.positionMs : reportedPositionMs;
   const bufferedPositionMs = Math.round((Number(update.bufferedPosition) || 0) * 1000);
   const reportedVolumeLevel = Number(update.volumeLevel);
   const volumeLevel = Number.isFinite(reportedVolumeLevel)
@@ -4488,8 +4502,8 @@ window.playerUpdate = update => {
     window.clearTimeout(pendingPlaybackTimer);
     pendingPlaybackTimer = 0;
   }
-  const nextIsPlaying = pendingIsPlaying === null ? nativeIsPlaying : pendingIsPlaying;
-  const nextIsLoading = Boolean(update.loading || update.isLoading);
+  const nextIsPlaying = lostEnd ? state.isPlaying : pendingIsPlaying === null ? nativeIsPlaying : pendingIsPlaying;
+  const nextIsLoading = Boolean(lostEnd || update.loading || update.isLoading);
   const unchanged = state.durationMs === durationMs &&
     Math.floor(state.positionMs / 1000) === Math.floor(positionMs / 1000) &&
     Math.floor(state.bufferedPositionMs / 1000) === Math.floor(bufferedPositionMs / 1000) &&

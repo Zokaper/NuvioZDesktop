@@ -179,3 +179,17 @@ test("only one next episode button shows at a time", async t => {
   assert.deepEqual(await shown({ nextEpisodePlayable: true, showNextEpisode: true }), ["nextEpisodeButton"]);
   assert.deepEqual(await shown({ nextEpisodePlayable: true, showNextEpisode: false }), ["playNextEpisodeButton"]);
 });
+
+test("a skip on a dead link does not run the bar to the end while the link is renewed", async t => {
+  const page = await player(t);
+  const update = (position, paused) => page.evaluate(([position, paused]) => {
+    window.playerUpdate({ duration: 2580, position, paused, volumeLevel: 0.5 });
+    return [state.positionMs, state.isPlaying, state.isLoading];
+  }, [position, paused]);
+  await update(1500, false);
+  assert.deepEqual(await update(2580, true), [1500000, true, true]);
+  await page.clock.runFor(6000);
+  assert.deepEqual(await update(2580, true), [2580000, false, false]);
+  await update(2570, false);
+  assert.deepEqual(await update(2580, true), [2580000, false, false]);
+});
