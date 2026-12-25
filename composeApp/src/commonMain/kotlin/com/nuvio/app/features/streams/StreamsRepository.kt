@@ -419,6 +419,7 @@ object StreamsRepository {
                 ).firstOrNull() ?: badgeGroup
                 // Read here, off the UI thread: the screen asks for every one of these as it draws the list.
                 presented.streams.forEach { stream -> SourceFactsExtractor.extract(stream) }
+                PlaybackLinkAges.note(presented.streams)
                 return presented
             }
 

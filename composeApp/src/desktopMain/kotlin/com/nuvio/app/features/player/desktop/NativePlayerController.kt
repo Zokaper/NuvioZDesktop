@@ -47,6 +47,7 @@ import com.nuvio.app.features.player.inferForcedSubtitleTrack
 import com.nuvio.app.features.player.resumeStartFraction
 import com.nuvio.app.features.player.subtitleFormatBadgeForCodec
 import com.nuvio.app.features.player.toStorageHexString
+import com.nuvio.app.features.player.PlayerSeekLog
 import com.nuvio.app.features.player.PrematureEndOfStreamGuard
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -1450,13 +1451,17 @@ internal class NativePlayerController(
         return runCatching { NativePlayerBridge.positionMs(current) }.getOrNull()
     }
 
+    override val seekLog = PlayerSeekLog()
+
     override fun seekTo(positionMs: Long) {
+        seekLog.note(positionMs)
         log.d { "seekTo positionMs=$positionMs handle=$handle" }
         handle.takeIf { it != 0L }?.let { nativeSeekTo(it, positionMs) }
     }
 
     override fun trySeekTo(positionMs: Long): Boolean {
         val current = handle.takeIf { it != 0L } ?: return false
+        seekLog.note(positionMs)
         log.d { "trySeekTo positionMs=$positionMs handle=$current" }
         nativeSeekTo(current, positionMs)
         return true
@@ -1481,6 +1486,7 @@ internal class NativePlayerController(
         log.d { "seekToExact positionMs=$positionMs handle=$handle" }
         val current = handle.takeIf { it != 0L } ?: return
         if (exactSeekUnsupported) return seekTo(positionMs)
+        seekLog.note(positionMs)
         try {
             NativePlayerBridge.seekToExact(current, positionMs)
         } catch (missing: UnsatisfiedLinkError) {
@@ -1498,7 +1504,10 @@ internal class NativePlayerController(
 
     override fun seekBy(offsetMs: Long) {
         log.d { "seekBy offsetMs=$offsetMs handle=$handle" }
-        handle.takeIf { it != 0L }?.let { NativePlayerBridge.seekBy(it, offsetMs) }
+        handle.takeIf { it != 0L }?.let { current ->
+            seekLog.noteBy(offsetMs, samplePositionMs())
+            NativePlayerBridge.seekBy(current, offsetMs)
+        }
     }
 
     override fun playWithoutAudio() {
@@ -1543,10 +1552,13 @@ internal class NativePlayerController(
         attach(
             sourceUrl = pending.sourceUrl,
             sourceHeaders = pending.headerLines.toHeaderMap(),
+            lavfOptions = pending.lavfOptions,
             playWhenReady = playWhenReady,
             initialPositionMs = positionMs,
             decoderPriority = pending.decoderPriority,
             nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
+            nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
+            disableAudio = pending.disableAudio,
             onError = pending.onError,
         )
     }

@@ -114,11 +114,15 @@ actual fun PlatformPlayerSurface(
                 bridge.pause()
             }
 
+            override val seekLog = PlayerSeekLog()
+
             override fun seekTo(positionMs: Long) {
+                seekLog.note(positionMs)
                 bridge.seekTo(positionMs)
             }
 
             override fun seekBy(offsetMs: Long) {
+                seekLog.noteBy(offsetMs, bridge.getPositionMs())
                 bridge.seekBy(offsetMs)
             }
 

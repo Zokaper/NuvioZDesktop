@@ -13,6 +13,7 @@ import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.plugins.PluginsUiState
 import com.nuvio.app.features.servers.ServerStreams
+import com.nuvio.app.features.streams.PlaybackLinkAges
 import com.nuvio.app.features.streams.AddonStreamGroup
 import com.nuvio.app.features.streams.DeferredStreamBadges
 import com.nuvio.app.features.streams.InstalledStreamAddonTarget
@@ -414,6 +415,7 @@ object PlayerStreamsRepository {
                 ).firstOrNull() ?: badgeGroup
                 // Read here, off the UI thread: the screen asks for every one of these as it draws the list.
                 presented.streams.forEach { stream -> SourceFactsExtractor.extract(stream) }
+                PlaybackLinkAges.note(presented.streams)
                 return presented
             }
 

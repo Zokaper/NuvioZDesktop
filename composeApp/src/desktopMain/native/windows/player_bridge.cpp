@@ -1668,6 +1668,7 @@ private:
     HWND messageHwnd = nullptr;
     DWORD uiThreadId = 0;
     bool didOleInitialize = false;
+    bool uiFinished = false;  // UI thread only
     std::thread uiThread;
 
     ComPtr<ICoreWebView2Environment> environment;
@@ -1753,7 +1754,10 @@ private:
         }
 
         MSG msg = {};
-        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        while (!uiFinished && GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            // GetMessage runs the shutdown task itself and then hands over whatever was queued before
+            // it, so this has to be asked again here.
+            if (uiFinished) break;
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -1842,6 +1846,12 @@ private:
     }
 
     void cleanupUiResources() {
+        // ⚠ **Nothing may be dispatched on this thread after this.** WebView2 still has messages queued
+        // here, and handling one for a closed controller is an access violation inside its own code
+        // (Controller::SyncVisibility, runtime 159, 2026-12-25). It took the whole app down when a
+        // source died while its controls were still being created. WM_QUIT alone does not prevent it:
+        // that is only seen once the queue is empty.
+        uiFinished = true;
         if (messageHwnd) {
             KillTimer(messageHwnd, NUVIO_TIMER_ID);
         }
@@ -1941,7 +1951,10 @@ private:
                         Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
                             [controllerWeakSelf, controlsUrl](HRESULT controllerResult, ICoreWebView2Controller *createdController) -> HRESULT {
                                 auto controllerSelf = controllerWeakSelf.lock();
-                                if (!controllerSelf || controllerSelf->shuttingDown.load()) return S_OK;
+                                if (!controllerSelf || controllerSelf->shuttingDown.load()) {
+                                    if (createdController) createdController->Close();
+                                    return S_OK;
+                                }
                                 if (FAILED(controllerResult) || !createdController) {
                                     return S_OK;
                                 }

@@ -372,10 +372,15 @@ private fun NativePlayerSurface(
                 controller.snapshot()
             }
             val snapshot = when (
-                val decision = endGuard.evaluate(latestSourceUrl.value, rawSnapshot, System.currentTimeMillis())
+                val decision = endGuard.evaluate(
+                    latestSourceUrl.value,
+                    rawSnapshot,
+                    System.currentTimeMillis(),
+                    controller.seekLog,
+                )
             ) {
                 PrematureEndOfStreamGuard.Decision.Pass -> rawSnapshot
-                PrematureEndOfStreamGuard.Decision.Suppress -> PrematureEndOfStreamGuard.masked(rawSnapshot)
+                PrematureEndOfStreamGuard.Decision.Suppress -> PrematureEndOfStreamGuard.masked(rawSnapshot, endGuard.placeMs)
                 is PrematureEndOfStreamGuard.Decision.Recover -> {
                     endOfStreamLog.w {
                         "premature end of stream: position=${decision.positionMs}ms " +
@@ -384,7 +389,7 @@ private fun NativePlayerSurface(
                     }
                     controller.seekTo(decision.targetMs)
                     if (decision.resume) controller.play()
-                    PrematureEndOfStreamGuard.masked(rawSnapshot)
+                    PrematureEndOfStreamGuard.masked(rawSnapshot, endGuard.placeMs)
                 }
                 is PrematureEndOfStreamGuard.Decision.Fail -> {
                     endOfStreamLog.e {
@@ -393,7 +398,7 @@ private fun NativePlayerSurface(
                             "attempts=${decision.attempts}; failing source"
                     }
                     latestOnError.value(PrematureEndOfStreamGuard.FAILURE_MESSAGE)
-                    PrematureEndOfStreamGuard.masked(rawSnapshot)
+                    PrematureEndOfStreamGuard.masked(rawSnapshot, endGuard.placeMs)
                 }
             }
             onSnapshot(snapshot)
