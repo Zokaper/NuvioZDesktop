@@ -25,6 +25,7 @@ import com.nuvio.app.features.watchparty.DesktopPartyLifecycle
 import com.nuvio.app.core.network.DesktopLinkMonitor
 import com.nuvio.app.core.debug.DesktopDebugLog
 import com.nuvio.app.core.debug.EdtStallWatchdog
+import com.nuvio.app.core.startup.DesktopClassWarmup
 import com.nuvio.app.core.debug.SelfTestHooks
 import com.nuvio.app.core.debug.selftest.DesktopSelfTest
 import com.nuvio.app.core.debug.selftest.SelfTestOverlay
@@ -293,6 +294,9 @@ fun main(args: Array<String>) {
                 WindowsAppShortcutIconUpdater.refreshCachedIcon(appIconState.selected)
             }
 
+            LaunchedEffect(Unit) {
+                if (smokePlayerUrl == null) DesktopClassWarmup.start()
+            }
             LaunchedEffect(window) {
                 applyNativeDesktopWindowChrome(window)
                 installLinuxExtendedMouseButtons()
