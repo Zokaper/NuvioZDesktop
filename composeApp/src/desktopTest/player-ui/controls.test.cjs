@@ -183,7 +183,8 @@ test("only one next episode button shows at a time", async t => {
 test("a skip on a dead link does not run the bar to the end while the link is renewed", async t => {
   const page = await player(t);
   const update = (position, paused) => page.evaluate(([position, paused]) => {
-    window.playerUpdate({ duration: 2580, position, paused, volumeLevel: 0.5 });
+    // mpv's duration moves by a millisecond now and then
+    window.playerUpdate({ duration: paused ? 2580.001 : 2580, position, paused, volumeLevel: 0.5 });
     return [state.positionMs, state.isPlaying, state.isLoading];
   }, [position, paused]);
   await update(1500, false);

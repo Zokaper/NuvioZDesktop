@@ -4474,7 +4474,7 @@ timeLabel.addEventListener("click", () => {
 const LOST_END_HOLD_MS = 5000;
 let lostEndSince = 0;
 const isLostEnd = (durationMs, positionMs) => {
-  const jumped = durationMs > 60000 && state.durationMs === durationMs &&
+  const jumped = durationMs > 60000 && Math.abs(state.durationMs - durationMs) < 1000 &&
     positionMs >= durationMs - 1000 && state.positionMs < durationMs - 60000;
   if (!jumped) lostEndSince = 0;
   else if (!lostEndSince) lostEndSince = Date.now();
