@@ -22,6 +22,7 @@ import com.nuvio.app.features.watchprogress.WatchProgressStorage
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -181,6 +182,22 @@ class DesktopExternalProgressTest {
             val stored = WatchProgressCodec.decodeEntries(assertNotNull(WatchProgressStorage.loadPayload(other.profileId)))
             assertEquals(20_000L, stored.single { it.videoId == other.videoId }.lastPositionMs)
         }
+    }
+
+    @Test
+    fun aPlayerThatLeavesAtOnceWithoutPlayingIsAFailure() = ProgressFixture("external-dead-link").use { fixture ->
+        val request = ExternalPlayerPlaybackRequest(
+            sourceUrl = "https://example.com/dead.mkv",
+            title = "External playback",
+            playbackSession = fixture.session,
+        )
+        val vlc = DesktopPlayerIntent(listOf("vlc"), "vlc", request)
+        val played = ExternalPlaybackResult(20_000L, 182_000L, false)
+        assertTrue(closedWithoutPlaying(vlc, null, ranForMs = 900L))
+        assertFalse(closedWithoutPlaying(vlc, played, ranForMs = 900L))
+        assertFalse(closedWithoutPlaying(vlc, null, ranForMs = 60_000L))
+        // Not followed, so leaving at once says nothing: it may have handed the link to a window that was open.
+        assertFalse(closedWithoutPlaying(DesktopPlayerIntent(listOf("other"), null, request), null, ranForMs = 900L))
     }
 }
 

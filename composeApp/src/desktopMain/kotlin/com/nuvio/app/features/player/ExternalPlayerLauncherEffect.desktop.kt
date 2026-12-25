@@ -18,7 +18,11 @@ actual fun rememberExternalPlayerLauncher(
     val scope = rememberCoroutineScope()
     val currentResult by rememberUpdatedState(onResult)
     return { intentResult ->
+        val startedAt = System.nanoTime()
         val process = launchExternalPlayer(intentResult.intent) { result ->
+            if (closedWithoutPlaying(intentResult.intent, result, (System.nanoTime() - startedAt) / 1_000_000L)) {
+                NuvioToastController.show(getString(Res.string.external_player_failed))
+            }
             if (scope.isActive) {
                 currentResult(result)
             } else if (result != null) {
@@ -35,3 +39,12 @@ actual fun rememberExternalPlayerLauncher(
         process != null
     }
 }
+
+/**
+ * VLC and mpv leave with a success code when a link is dead, so the player used to close and nothing was said.
+ * Only for players we follow: others may hand the link to a window that is already open and leave at once.
+ */
+internal fun closedWithoutPlaying(intent: Any, result: ExternalPlaybackResult?, ranForMs: Long): Boolean =
+    result == null && ranForMs < 15_000L && (intent as? DesktopPlayerIntent)?.let {
+        it.protocol != null && it.request.playbackSession != null
+    } == true
