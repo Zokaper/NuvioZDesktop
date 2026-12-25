@@ -260,7 +260,7 @@
     },
     {
       "build": 148,
-      "text": "A link that dies while you watch is renewed and playback carries on at the same second, however long you were away. Skipping on a dead link no longer marks the episode as watched. Fixes a crash when a player closes, and shortens several freezes."
+      "text": "A link that dies while you watch is renewed and playback carries on at the same second, however long you were away. Skipping on a dead link no longer marks the episode as watched. If a source stops, the offer to switch stays until you are back. Instant no longer asks about preparing a source when another one is ready. A title you remove from Continue Watching stays removed, even if the app closes at that moment. Fixes a crash when a player closes, and shortens several freezes."
     }
   ]
 }

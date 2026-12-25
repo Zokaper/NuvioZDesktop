@@ -32,6 +32,8 @@ The shared fixes (link renewal, skips on a dead link, no error flash) are descri
   may run in the middle of WebView2's own call. `sendUiTask` in `player_bridge.cpp` queues it with `PostMessage` now. It crashed within six
   quick rounds of opening and failing; 40 rounds (107 players) are clean. **Never go back to `SendMessage` there.**
 - Fixed: the time bar ran to the end for up to 3 s while a dead link was renewed (`isLostEnd` in `controls.js`).
+- Shared fixes found by the same runs, described under debug 130 in mobile `STATUS.md`: a long pause right after the start, the switch
+  offer that vanished, "Nothing is cached" with cached sources below, and removals that came back.
 - Gradle does not notice a changed `player_bridge.cpp`: delete `composeApp/build/native/windows/player_bridge.dll` before building.
 
 ## UI freezes (2026-12-25, unreleased, merged from `claude/ui-freezes`)
