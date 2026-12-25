@@ -1,4 +1,4 @@
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 ## Upstream sync (2026-12-24, unreleased)
 
@@ -23,9 +23,20 @@ Branch `claude/upstream-sync-2026-12`, on top of `claude/unhappy-paths-2`. Now o
     and Streamlined), downloads through a refused source and a cut, Social, Inbox, hosting a party alone, progress sync.
   - **Not tested:** Trakt (neither debug profile is connected), a party with a guest, gamepad, external players, RTX HDR, MSI update.
 
-## UI freezes (2026-12-25, unreleased, branch `claude/ui-freezes`)
+## Sources broken on purpose (2026-12-25, unreleased, debug 148)
 
-From the `(EdtStall)` lines of 112 debug logs. Compiled and unit-tested outside Gradle; **not run in the app yet**.
+Run on Windows against a local server that refuses, stalls, expires and lies on request. Instant mode, copy without an account.
+The shared fixes (link renewal, skips on a dead link, no error flash) are described under debug 129 in mobile `STATUS.md`.
+
+- Fixed: **the app could crash when a player closed.** The task that closes the controls page was delivered by `SendMessage`, which Windows
+  may run in the middle of WebView2's own call. `sendUiTask` in `player_bridge.cpp` queues it with `PostMessage` now. It crashed within six
+  quick rounds of opening and failing; 40 rounds (107 players) are clean. **Never go back to `SendMessage` there.**
+- Fixed: the time bar ran to the end for up to 3 s while a dead link was renewed (`isLostEnd` in `controls.js`).
+- Gradle does not notice a changed `player_bridge.cpp`: delete `composeApp/build/native/windows/player_bridge.dll` before building.
+
+## UI freezes (2026-12-25, unreleased, merged from `claude/ui-freezes`)
+
+From the `(EdtStall)` lines of 112 debug logs. In the app since the runs above; **the gain itself has not been measured**.
 
 - **Source list, and coming back from the player** (0.25-0.77 s, 27 logs): every release was re-read on the UI thread. The answers are now
   kept, and read in the background before the list is shown (`SourceFactsExtractor`, `RecentValues`). Shared code, so mobile gets it too.

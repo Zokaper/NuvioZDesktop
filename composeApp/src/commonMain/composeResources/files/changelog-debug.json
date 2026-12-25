@@ -257,6 +257,10 @@
     {
       "build": 147,
       "text": "Losing your connection no longer marks the episode as watched or moves your place to the end, and it carries on by itself once you are back online. When Nuvio Z moves to a steadier source, it now says so and lets you undo it. Downloaded episodes on a show's page play when you click them. Mute stays on for the next episode, and letting go of Nuvio while holding Space no longer leaves the video at double speed."
+    },
+    {
+      "build": 148,
+      "text": "A link that dies while you watch is renewed and playback carries on at the same second, however long you were away. Skipping on a dead link no longer marks the episode as watched. Fixes a crash when a player closes, and shortens several freezes."
     }
   ]
 }
