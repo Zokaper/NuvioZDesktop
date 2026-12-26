@@ -2,6 +2,8 @@ Last updated: 2026-12-26
 
 ## Lab round (2026-12-26, unreleased, no debug build published)
 
+**2026-12-26: the whole app was tested, and nothing found is fixed yet.** The ranked list is `Nuvio Z/DIAGNOSTIC-2026-12-26.md` (workspace root).
+
 Run on Windows in the lab (`nuvio-z/lab`). Details in mobile `STATUS.md`.
 
 - Fixed (`5fec44540`): when every source fails, Try again on the error screen works. `StreamDestination.answerManualSourceRequest()`.
