@@ -1,4 +1,17 @@
-Last updated: 2026-12-25
+Last updated: 2026-12-26
+
+## Lab round (2026-12-26, unreleased, no debug build published)
+
+Run on Windows in the lab (`nuvio-z/lab`). Details in mobile `STATUS.md`.
+
+- Fixed (`5fec44540`): when every source fails, Try again on the error screen works. `StreamDestination.answerManualSourceRequest()`.
+- Fixed (`ca9262268`): a skip during an outage jumped to the end, marked the episode watched and never recovered.
+  `PrematureEndOfStreamGuard` now counts time that can really have played, not time on the clock.
+- Fixed: a source that failed was still labelled "Playing" in the Sources list. It keeps its outline. An empty `playingLabel` means
+  no label in `controls.js`.
+- Passed on `ca9262268`: `internet-drops` 3/3, `nothing-works` 3/3, `party-in-step` 3/3, `party-friend-drops`, `party-server-blip`,
+  `friend-sees-me`. On `5fec44540`: `dead-link-skip`, `source-goes-silent`, `come-back-later`, `next-episode`, `external-player-dead-link`.
+- Lab passes for lost or slow lines from before 2026-12-26 prove less: the app took the test sources for a home server.
 
 ## Upstream sync (2026-12-24, unreleased)
 

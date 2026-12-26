@@ -2035,10 +2035,10 @@ const buildSourceRow = (item, onSelect) => {
   name.className = "stream-name";
   name.textContent = item.label || "Stream";
   top.appendChild(name);
-  if (item.isCurrent) {
+  if (item.isCurrent && state.playingLabel) {
     const chip = document.createElement("span");
     chip.className = "status-chip";
-    chip.textContent = state.playingLabel || "Playing";
+    chip.textContent = state.playingLabel;
     top.appendChild(chip);
   }
 
