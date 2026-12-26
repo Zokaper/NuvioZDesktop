@@ -9,6 +9,11 @@ Run on Windows in the lab (`nuvio-z/lab`). Details in mobile `STATUS.md`.
   `PrematureEndOfStreamGuard` now counts time that can really have played, not time on the clock.
 - Fixed: a source that failed was still labelled "Playing" in the Sources list. It keeps its outline. An empty `playingLabel` means
   no label in `controls.js`.
+- Fixed: a download whose ordinary add-on link expired partway failed for good, and Retry used the same dead link. The add-on is asked
+  again for the same file (after 1, 5 and 15 s) and the partial file is kept: `SourceRealizer.askAddonAgain`, `DownloadItem.sourceLinkExpired`.
+- Fixed: an add-on stating a size more than 2% off stopped the download with "Bigger than your size level", even when the largest stated size fits.
+- Downloads in the lab with both fixes: `download-size-off`, `download-offline`, `download-cut`, `download-dead-link`, `download-reopen` pass
+  once each. Download unit tests and `DesktopDownloadQueueE2ETest`: 163 pass.
 - Passed on `ca9262268`: `internet-drops` 3/3, `nothing-works` 3/3, `party-in-step` 3/3, `party-friend-drops`, `party-server-blip`,
   `friend-sees-me`. On `5fec44540`: `dead-link-skip`, `source-goes-silent`, `come-back-later`, `next-episode`, `external-player-dead-link`.
 - Lab passes for lost or slow lines from before 2026-12-26 prove less: the app took the test sources for a home server.

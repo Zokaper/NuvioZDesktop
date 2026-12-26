@@ -58,6 +58,7 @@ class DesktopDownloadQueueE2ETest {
 
     private lateinit var server: FaultyMediaServer
     private lateinit var defaultResolver: suspend (StreamItem, Int?, Int?) -> DownloadSourceResolution
+    private lateinit var defaultAskAddonAgain: suspend (DownloadItem) -> StreamItem?
     private lateinit var defaultIsMetered: () -> Boolean
     private val defaultActiveOwner: () -> Int = DownloadStore.activeOwner
 
@@ -81,6 +82,7 @@ class DesktopDownloadQueueE2ETest {
         DownloadsTiming.sourceResolveTimeoutMs = SOURCE_RESOLVE_TIMEOUT_MS
         DownloadsTiming.connectivityRefreshIntervalMs = 100L
         defaultResolver = DownloadsRepository.resolvePlayableStream
+        defaultAskAddonAgain = SourceRealizer.askAddonAgain
         defaultIsMetered = DownloadsRepository.isMeteredNetwork
         // The developer's own connection may be flagged metered; the Wi-Fi rule is tested on
         // purpose below, never by accident.
@@ -95,6 +97,7 @@ class DesktopDownloadQueueE2ETest {
         DownloadsRepository.deleteDownloadsForTitle(META_ID)
         DownloadsTiming.reset()
         DownloadsRepository.resolvePlayableStream = defaultResolver
+        SourceRealizer.askAddonAgain = defaultAskAddonAgain
         DownloadsRepository.isMeteredNetwork = defaultIsMetered
         DownloadsRepository.updateDeviceSettings { DownloadDeviceSettings() }
         DownloadsRepository.restoreConnectivityFeedAfterTests()
@@ -1411,18 +1414,50 @@ class DesktopDownloadQueueE2ETest {
 
         server.failNextRequests(episode.path, *Array(20) { FaultyMediaServer.Behavior.Reject(statusCode = 403) })
         val requestsBeforeResume = server.requestCount(episode.path)
+        val asked = AtomicInteger()
+        SourceRealizer.askAddonAgain = { asked.incrementAndGet(); null }
         DownloadsRepository.resumeDownload(itemFor(episode).id)
-        awaitCondition(20_000L, "the dead link to fail the download") { items ->
+        // The addon is asked again after 1, 5 and 15 seconds before the download gives up.
+        awaitCondition(40_000L, "the dead link to fail the download") { items ->
             items.firstOrNull { it.episodeNumber == episode.number }?.status == DownloadStatus.Failed
         }
         Thread.sleep(1_000L)
 
+        assertEquals(3, asked.get(), "the addon was not asked three times for the file")
+        assertEquals(requestsBeforeResume + 1, server.requestCount(episode.path), "the dead link was replayed")
         assertEquals(DownloadStatus.Failed, itemFor(episode).status)
         assertEquals(pausedAt, DownloadsPlatformDownloader.partialFileBytes(itemFor(episode).fileName))
         assertTrue(
             server.rangeStarts(episode.path).drop(requestsBeforeResume).none { it == 0L },
             "the download started over from zero on a link that cannot work",
         )
+    }
+
+    /** A plain addon link has no debrid source behind it, but the addon that gave it can give another. */
+    @Test
+    fun `a plain link that expires partway goes on with a new one from the addon`() {
+        val episode = publishEpisode(1)
+        val freshPath = "/fresh/${episode.path.trimStart('/')}"
+        server.publish(freshPath, episode.content)
+        server.failNextRequests(
+            episode.path,
+            FaultyMediaServer.Behavior.DropConnection(bytesBeforeDrop = episode.content.size / 3L),
+            *Array(20) { FaultyMediaServer.Behavior.Reject(statusCode = 403) },
+        )
+        SourceRealizer.askAddonAgain = { item ->
+            StreamItem(url = server.urlFor(freshPath), addonName = item.providerName, addonId = item.providerAddonId.orEmpty())
+        }
+
+        enqueue(episode)
+        awaitQueueDrained()
+
+        assertEquals(2, server.requestCount(episode.path), "the dead link was replayed")
+        assertTrue(
+            (server.responseRangeStarts(freshPath).firstOrNull() ?: 0L) > 0L,
+            "the new link did not continue from the partial file",
+        )
+        assertTrue(0L !in server.responseRangeStarts(freshPath), "the partial file was discarded")
+        assertContentOnDisk(itemFor(episode), episode.content)
     }
 
     @Test
