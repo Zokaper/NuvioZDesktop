@@ -51,6 +51,20 @@ class DesktopStartWithWindowsTest {
         assertEquals("\"${exe.absolutePath}\" --background", DesktopStartWithWindows.command(exe))
     }
 
+    @Test fun onlyTheInstalledAppTakesTheEntryFromACopyThatIsStillThere() {
+        val root = File.listRoots().first()
+        val roots = listOf(File(root, "Program Files"))
+        val installed = File(root, "Program Files/Nuvio Z Debug/Nuvio Z Debug.exe")
+        val unpacked = File(root, "builds/Nuvio Z Debug/Nuvio Z Debug.exe")
+        fun takes(from: File, by: File, isThere: Boolean = true) =
+            DesktopStartWithWindows.shouldRepoint(DesktopStartWithWindows.command(from), by, exists = { isThere }, installRoots = roots)
+
+        assertFalse(takes(from = installed, by = unpacked), "a test build leaves the installed app's entry alone")
+        assertTrue(takes(from = unpacked, by = installed), "the installed app takes it back")
+        assertFalse(takes(from = unpacked, by = File(root, "other/Nuvio Z Debug.exe")))
+        assertTrue(takes(from = installed, by = unpacked, isThere = false), "an install that moved")
+    }
+
     /** The real `reg.exe`, on a key of the test's own - never the `Run` key. */
     @Test fun aQuotedCommandSurvivesTheRegistryRoundTrip() {
         if (DesktopHostOs.current != DesktopHostOs.WINDOWS) return

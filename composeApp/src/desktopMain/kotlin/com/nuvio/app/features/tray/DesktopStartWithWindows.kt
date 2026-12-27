@@ -52,15 +52,15 @@ internal object DesktopStartWithWindows {
     fun isBackgroundLaunch(args: Array<String>): Boolean = args.any { it.trim().equals(BackgroundArg, ignoreCase = true) }
 
     /**
-     * Reads the value, and points it back at this launcher if it names another one (an install moved).
-     * Called at startup and when the settings page opens.
+     * Reads the value, and points it at this launcher where [shouldRepoint] says so. Called at startup and
+     * when the settings page opens.
      */
     fun refresh() {
         scope.launch {
             val exe = launcher ?: run { _enabled.value = false; return@launch }
             val registry = Registry(RunKey)
             val current = registry.read(valueName(exe))
-            if (current != null && current != command(exe)) {
+            if (current != null && current != command(exe) && shouldRepoint(current, exe)) {
                 log.i { "the startup entry named another launcher; repointing it" }
                 registry.write(valueName(exe), command(exe))
             }
@@ -78,6 +78,30 @@ internal object DesktopStartWithWindows {
             _enabled.value = registry.read(valueName(exe)) != null
         }
     }
+
+    /**
+     * Whether [exe] takes over a startup entry that names another launcher: when that one is gone (an install
+     * moved), or when [exe] is the installed app and that one is not.
+     *
+     * Every copy used to take the entry for itself. Starting an unpacked test build once was enough for
+     * Windows to go on starting that build at every sign-in, in place of the installed app (2026-12-27).
+     */
+    internal fun shouldRepoint(
+        current: String,
+        exe: File,
+        exists: (File) -> Boolean = File::isFile,
+        installRoots: List<File> = installRoots(),
+    ): Boolean {
+        val named = File(current.trim().removePrefix("\"").substringBefore('"'))
+        fun isInstalled(file: File) = installRoots.any { file.absoluteFile.toPath().startsWith(it.absoluteFile.toPath()) }
+        return !exists(named) || (isInstalled(exe) && !isInstalled(named))
+    }
+
+    private fun installRoots(): List<File> = listOfNotNull(
+        System.getenv("ProgramFiles"),
+        System.getenv("ProgramFiles(x86)"),
+        System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let { "$it\\Programs" },
+    ).filter(String::isNotBlank).map(::File)
 
     internal fun valueName(exe: File): String = exe.nameWithoutExtension
 
