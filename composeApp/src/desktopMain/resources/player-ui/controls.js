@@ -1319,12 +1319,14 @@ const openPlayerModal = modal => {
   renderChrome();
 };
 
+// The app closes the list itself once an episode is picked. That is not the viewer going back.
+let closingForTheApp = false;
 const onEpisodesModalClosed = () => {
   currentEpisodeItems = [];
   currentEpisodeStreamItems = [];
   selectedEpisodeSeason = null;
   episodeStreamFilterId = "";
-  send("backToEpisodes", 0);
+  send("backToEpisodes", closingForTheApp ? 1 : 0);
 };
 
 const normalizeTracks = tracks =>
@@ -4569,7 +4571,8 @@ window.playerControls = nextState => {
   const closeToken = Number(state.closeModalsToken) || 0;
   const submitIntroSuccessToken = Number(state.submitIntroSuccessToken) || 0;
   if (closeToken !== previousCloseToken) {
-    closePlayerModal();
+    closingForTheApp = true;
+    try { closePlayerModal(); } finally { closingForTheApp = false; }
   }
   if (submitIntroSuccessToken !== previousSubmitIntroSuccessToken) {
     submitIntroDraft.segmentType = "intro";
