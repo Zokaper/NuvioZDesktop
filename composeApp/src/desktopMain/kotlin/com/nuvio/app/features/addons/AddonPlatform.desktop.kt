@@ -3,6 +3,7 @@ package com.nuvio.app.features.addons
 import com.nuvio.app.core.build.appUserAgent
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.network.DesktopIPv4FirstDns
+import com.nuvio.app.core.network.InternetAnswers
 import com.nuvio.app.core.network.ThroughputWindow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -60,6 +61,8 @@ internal val desktopHttpClient = OkHttpClient.Builder()
             chain.proceed(request)
         }
     }
+    // Z: anything that answers from the internet is proof that it is there (OfflineNotice).
+    .addNetworkInterceptor { chain -> chain.proceed(chain.request()).also { InternetAnswers.heardFrom(chain.request().url.host) } }
     .build()
 
 private const val truncationSuffix = "\n...[truncated]"
