@@ -1196,7 +1196,9 @@ fun MetaDetailsScreen(
                             true
                         } else {
                             val measuredHeroHeightPx = heroHeightPx.intValue
-                            val thresholdPx = (measuredHeroHeightPx - safeAreaTopPx).coerceAtLeast(0f)
+                            // The bar takes over before Play reaches the bare back arrow, not after it has gone past.
+                            val backArrowPx = with(density) { 56.dp.toPx() }
+                            val thresholdPx = (measuredHeroHeightPx - safeAreaTopPx - backArrowPx).coerceAtLeast(0f)
                             measuredHeroHeightPx > 0 && detailScrollOffsetPx() > thresholdPx
                         }
                     }
