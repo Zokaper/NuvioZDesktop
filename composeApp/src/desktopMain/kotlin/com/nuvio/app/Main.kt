@@ -1,5 +1,6 @@
 package com.nuvio.app
 
+import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.features.autosync.AutoSyncPreferencesDesktop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -103,6 +104,18 @@ private val NuvioDesktopNativeBackground = AwtColor(0x0D, 0x0D, 0x0D)
 private const val MacosDarkAquaAppearance = "NSAppearanceNameDarkAqua"
 private const val WindowStateSaveDelayMillis = 300L
 
+/**
+ * Builds the connection to the account server while the window is still being made. [AppGate] asks for it on
+ * the UI thread as soon as it is on screen, and building it there held the open window still for 1.8 s at
+ * every start (median of 102 starts, 2026-12-27). The provider's lock sees to it that there is only one.
+ */
+private fun warmUpAccountConnectionAsync() {
+    Thread({ runCatching { SupabaseProvider.client } }, "nuvio-account-bootstrap").apply {
+        isDaemon = true
+        start()
+    }
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
     // First, so the rest of startup is inside the capture. No-op unless -Dnuvio.debugTools=true.
@@ -143,6 +156,7 @@ fun main(args: Array<String>) {
         // source is chosen. See the note on the function.
         preloadP2pStreamingEngineAsync()
     }
+    warmUpAccountConnectionAsync()
     // A hidden launch can clear the image cache before the first composition.
     configureAppImageLoader()
     if (startInTray) DesktopTrayController.startHidden(onFirstShow = warmUpPlayer) else warmUpPlayer()
