@@ -4197,4 +4197,6 @@
     <string name="problem_action_retry">Try again</string>
     <string name="problem_action_stream">Stream it</string>
     <string name="problem_action_downloads">Go to Downloads</string>
+    <string name="player_source_away_title">Reconnecting to the source</string>
+    <string name="player_source_away_detail">Playback picks up here as soon as it answers</string>
 </resources>
