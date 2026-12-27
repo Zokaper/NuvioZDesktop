@@ -72,7 +72,7 @@ internal fun PlayerDestination(
     val localSourceChoice = remember(route.launchId) {
         partyLocalSourceChoiceForLaunch(
             partyUi.party, launch.parentMetaId, launch.videoId, launch.partySourceDescriptor,
-            userSelectedSource = !launch.autoPickedWithFailureChain,
+            userSelectedSource = !launch.autoPickedWithFailureChain || launch.partyStandIn,
         )
     }
     // Tiered, not byte-equal: see `partyRealizationCompletedByLaunch` for the stuck "Matching" pill
@@ -177,6 +177,7 @@ internal fun PlayerDestination(
         expectedRuntimeMinutes = launch.expectedRuntimeMinutes,
         partySourceDescriptor = launch.partySourceDescriptor,
         automaticSourceSelection = launch.autoPickedWithFailureChain,
+        partyStandIn = launch.partyStandIn,
         onStartWatchTogether = { _, _, _, _ ->
             com.nuvio.app.features.watchparty.WatchPartySessionCoordinator.promoteCurrentPlayback()
         },
