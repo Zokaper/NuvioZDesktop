@@ -1986,6 +1986,7 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
             playerControlsCloseModalsToken += 1
         }
         "backToEpisodes" -> {
+            if (nextEpisodeTransition.outlivesItsList(closedByTheApp = value == 1.0)) return true
             cancelNextEpisodeTransition(suppressForCurrentEpisode = false)
             episodeStreamsPanelState = EpisodeStreamsPanelState()
             PlayerStreamsRepository.clearEpisodeStreams()
