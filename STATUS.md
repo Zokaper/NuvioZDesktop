@@ -1,8 +1,22 @@
-Last updated: 2026-12-26
+Last updated: 2026-12-27
+
+## The list of the big run, worked through (night of 2026-12-26 to 27, unreleased)
+
+Same work as in mobile's `STATUS.md`, brought over by cherry-pick. Points 3, 4 and 5 are iPhone only and were left out: settings pages open in
+place here, and Social already hides. Windows results per point are in `Nuvio Z/DIAGNOSTIC-2026-12-26.md`.
+
+- Only here: the message about subtitles that cannot be loaded uses the player's own notice (`playerNotificationMessage`), because the app's messages
+  are behind the native player.
+- `PlayerEngine.desktop.kt` guards false ends inside the engine with the shared `PrematureEndOfStreamGuard`; the fix for point 25 needed nothing else.
+- 7, 16, 17 and 18 were decided by the maintainer on 2026-12-27 and are in. For 18 the desktop HTTP client reports every answer (`AddonPlatform.desktop.kt`);
+  for 17 `controls.js` sends `backToEpisodes` with value 1 when the app itself closed the episode list, or the pick is cancelled.
+- Tests: 1,021 in the changed areas, 1 failed: `NetworkQualityRepositoryTest.anUnmeasuredConnectionNeverStartsA4kDownload`. It passes alone, as does
+  `DesktopExternalProgressTest.pausedSeekUpdatesHomeEvenAfterALongPause`, which failed in an earlier selection. Both read state other tests leave behind.
+- Low on memory, a Gradle run and its Kotlin daemon together make Windows run out: use `--no-daemon`, the compiler in-process, 3 workers.
 
 ## Lab round (2026-12-26, unreleased, no debug build published)
 
-**2026-12-26: the whole app was tested, and nothing found is fixed yet.** The ranked list is `Nuvio Z/DIAGNOSTIC-2026-12-26.md` (workspace root).
+**2026-12-26: the whole app was tested.** The ranked list is `Nuvio Z/DIAGNOSTIC-2026-12-26.md` (workspace root).
 
 Run on Windows in the lab (`nuvio-z/lab`). Details in mobile `STATUS.md`.
 
