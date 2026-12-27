@@ -116,7 +116,9 @@ private fun PlayerScreenRuntime.checkPickedSubtitle(
         selectedSubtitleIndex = previousIndex
         updateTrackPreference { previousPreference ?: PersistedPlayerTrackPreference() }
         playerController?.clearExternalSubtitleAndSelect(previousIndex)
-        NuvioToastController.show(getString(Res.string.player_subtitles_not_loaded))
+        // The film covers the app's own messages here, so the player shows it.
+        playerNotificationMessage = getString(Res.string.player_subtitles_not_loaded)
+        playerNotificationToken += 1L
     }
 }
 
