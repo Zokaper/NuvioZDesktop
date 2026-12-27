@@ -102,6 +102,10 @@ interface PlayerEngineController {
     }
 
     suspend fun getMediaInfo(): PlayerMediaInfo = PlayerMediaInfo()
+
+    /** Whether the engine has given up on this file's picture and goes on with the sound alone. See `mpvGaveUpOnPicture`. */
+    suspend fun hasGivenUpOnPicture(): Boolean = false
+
     /** The loaded file's chapters, unsorted; empty when the engine cannot read them. */
     suspend fun getChapters(): List<PlayerChapter> = emptyList()
 }

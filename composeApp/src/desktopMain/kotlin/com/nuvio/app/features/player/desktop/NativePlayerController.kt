@@ -13,6 +13,7 @@ import com.nuvio.app.features.player.PlayerControlSubtitleCueItem
 import com.nuvio.app.features.player.PlayerControlSubtitleLanguageItem
 import com.nuvio.app.features.player.PlayerControlSubtitleOptionItem
 import com.nuvio.app.features.player.AudioTrack
+import com.nuvio.app.features.player.mpvGaveUpOnPicture
 import com.nuvio.app.features.player.resolvePreferredAudioTrackIndex
 import com.nuvio.app.features.player.ParentalWarning
 import com.nuvio.app.features.player.PlayerControlsAction
@@ -1596,6 +1597,11 @@ internal class NativePlayerController(
     override suspend fun getMediaInfo(): PlayerMediaInfo {
         val current = handle.takeIf { it != 0L } ?: return PlayerMediaInfo()
         return mpvMediaInfo { name -> NativePlayerBridge.stringProperty(current, name).takeIf { it.isNotBlank() } }
+    }
+
+    override suspend fun hasGivenUpOnPicture(): Boolean {
+        val current = handle.takeIf { it != 0L && !isReleasing } ?: return false
+        return mpvGaveUpOnPicture { name -> NativePlayerBridge.stringProperty(current, name).takeIf { it.isNotBlank() } }
     }
 
     override fun getSubtitleTracks(): List<SubtitleTrack> {
