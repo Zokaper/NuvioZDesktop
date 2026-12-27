@@ -1,4 +1,14 @@
-Last updated: 2026-12-27
+Last updated: 2026-12-28
+
+## The five faults noted earlier (2026-12-28, Debug 149)
+
+The paused film, the missing picture and the download button are shared: see mobile `STATUS.md`. All three pass in the lab here. Only here:
+
+- **Start with Windows** stays with the installed app. Every copy pointed the entry at itself when it started, so one start of an unpacked test build took it over.
+  `DesktopStartWithWindows.shouldRepoint`: only when the copy named there is gone, or when an installed copy finds one that is not. Covered by unit tests, not tried with an installer.
+- **The window stood still for 1.8 s at every start** (102 of 102 lab starts with one copy open, so it was not the load). The connection to the account server
+  was built on the UI thread; `warmUpAccountConnectionAsync` in `Main.kt` builds it beside the window. That freeze is now about 1 s, and what is left is spread
+  over many small things. The 2.5 s before it, while the window is being made, are unchanged. The lab does not count freezes in the first 15 s of a start.
 
 ## The list of the big run, worked through (night of 2026-12-26 to 27, unreleased)
 
