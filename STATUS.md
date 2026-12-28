@@ -5,7 +5,9 @@ Last updated: 2026-12-28
 The paused film, the missing picture and the download button are shared: see mobile `STATUS.md`. All three pass in the lab here. Only here:
 
 - **After Debug 149, from mobile by cherry-pick:** a closing player no longer clears the next one's source search, and a source whose player went away
-  without an error is opened again. Both faults were only seen on the iPhone; mobile `STATUS.md` has the results. Not tried in the Windows app.
+  without an error is opened again. A source given up on in silence hands over the place and the pause, and a paused stream stranded at the end counts as failed
+  after 8 s. All four were only seen on the iPhone; mobile `STATUS.md` has the results. Not tried in the Windows app.
+- **Release rehearsal** (run 52265731539, code of 149, publishes nothing): Windows and the Apple chip Mac passed on 2026-12-28. The Intel Mac never started, GitHub had none free.
 - **Start with Windows** stays with the installed app. Every copy pointed the entry at itself when it started, so one start of an unpacked test build took it over.
   `DesktopStartWithWindows.shouldRepoint`: only when the copy named there is gone, or when an installed copy finds one that is not. Covered by unit tests, not tried with an installer.
 - **The window stood still for 1.8 s at every start** (102 of 102 lab starts with one copy open, so it was not the load). The connection to the account server
