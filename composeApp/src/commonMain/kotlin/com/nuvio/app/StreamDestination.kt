@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -563,6 +564,10 @@ internal fun StreamDestination(
     // chain survives, so without this, backing out of the player lands on an
     // opaque overlay with nothing to interact with.
     var playbackHandedOff by rememberSaveable(route.launchId) { mutableStateOf(false) }
+    // Z: the automatic source this composition already opened a player for, and how often one had to be opened again.
+    // Not saved: a route that is composed anew runs its launch effect again by itself.
+    var launchedAutoPlayStream by remember(route.launchId) { mutableStateOf<StreamItem?>(null) }
+    var autoPlayRelaunches by remember(route.launchId) { mutableIntStateOf(0) }
     /** The requested title's year, once the meta answers. Null until then, and often for good. */
     var requestedYear by remember(route.launchId) { mutableStateOf<Int?>(null) }
     val playerSettings by remember {
@@ -1275,6 +1280,13 @@ internal fun StreamDestination(
                 reason = StreamsRepository.consumeAutoPickFailureReason(),
             )
         }
+        // The effect below opened this very source already, and its player went away without a word. Nothing it
+        // watches has changed, so it would never open it again: "Starting playback" forever (iPhone, 2026-12-28).
+        if (streamsUiState.autoPlayStream === launchedAutoPlayStream) {
+            streamLog.w { "the player for this source is gone without an error: opening it again" }
+            launchedAutoPlayStream = null
+            autoPlayRelaunches += 1
+        }
     }
 
     var autoPlayHandled by rememberSaveable(route.launchId) { mutableStateOf(false) }
@@ -1287,6 +1299,7 @@ internal fun StreamDestination(
         playerSettings.playbackMode,
         launch.manualSelection,
         autoPlaybackStarting,
+        autoPlayRelaunches,
     ) {
         if (!routeDecisionHandled) return@LaunchedEffect
         if (launch.manualSelection) return@LaunchedEffect
@@ -1405,6 +1418,7 @@ internal fun StreamDestination(
         val sourceUrl = stream.playableDirectUrl
         if (sourceUrl == null && stream.needsLocalDebridResolve && stream.p2pInfoHash != null) {
             autoPlayHandled = true
+            launchedAutoPlayStream = selectedStream
             requestOrOpenP2pStream(
                 stream = stream,
                 resolvedResumePositionMs = FailoverResume.resumePosition(effectiveVideoId, launch.resumePositionMs),
@@ -1557,6 +1571,7 @@ internal fun StreamDestination(
         // A mode with a chain keeps StreamRoute on the back stack: that route
         // owns the auto-play effect, the attempt counter and the overlay, so
         // popping it is popping the thing that does the retrying.
+        launchedAutoPlayStream = selectedStream
         StreamsRepository.beginPlayerLaunch(launchId)
         navController.navigate(PlayerRoute(launchId = launchId, title = playerLaunch.title)) {
             if (!hasFailureChain) popUpTo<StreamRoute> { inclusive = true }
