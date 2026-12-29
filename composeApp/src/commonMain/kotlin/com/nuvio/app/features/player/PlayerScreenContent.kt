@@ -154,7 +154,7 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
         derivedStateOf {
             runtime.errorMessage == null &&
                 (runtime.playbackSnapshot.isPlaying ||
-                    (runtime.shouldPlay && runtime.playbackSnapshot.isLoading))
+                    (runtime.shouldPlay && runtime.playbackSnapshot.isLoading) || runtime.holdsStartForSubtitles)
         }
     }
 

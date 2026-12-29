@@ -55,6 +55,8 @@ class WhatsNewTourRenderHarness {
         render("phone-on-its-side-844x390", 844, 390, 2f, ChangelogPlatform.IOS, failures)
         render("tablet-820x1180", 820, 1180, 1f, ChangelogPlatform.IOS, failures)
         renderSettingsList(failures)
+        renderUpdateList("update-list-window", 1000, 900, 1f, failures)
+        renderUpdateList("update-list-phone", 412, 915, 2f, failures)
         if (failures.isNotEmpty()) fail(failures.joinToString("\n"))
     }
 
@@ -75,6 +77,24 @@ class WhatsNewTourRenderHarness {
         }
     }.onFailure { failures += "settings-list: ${it.message}" }
 
+    /** After an update without a tour: the plain list, with the new-settings card on top. */
+    private fun renderUpdateList(name: String, width: Int, height: Int, density: Float, failures: MutableList<String>) = runCatching {
+        val small = event.copy(image = null, summary = null, entries = event.entries.filter { it.tour == null }.map { it.copy(action = null) })
+        val scene = ImageComposeScene((width * density).toInt(), (height * density).toInt(), Density(density)) {
+            NuvioTheme(darkTheme = true, appTheme = AppTheme.WHITE, amoled = false, desktopUiScale = 1f) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+                    WhatsNewContent("1.1.1-z1", whatsNewEventsUi(listOf(small), ChangelogPlatform.DESKTOP), onContinue = {}, showHistory = false, onReviewSettings = {})
+                }
+            }
+        }
+        try {
+            repeat(20) { scene.render(it * 16_000_000L); Thread.sleep(50) }
+            File(outputDir, "$name.png").writeBytes(scene.render(400_000_000L).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        } finally {
+            scene.close()
+        }
+    }.onFailure { failures += "$name: ${it.message}" }
+
     private fun render(name: String, width: Int, height: Int, density: Float, platform: ChangelogPlatform, failures: MutableList<String>, fontScale: Float = 1f) {
         val ui = whatsNewEventsUi(listOf(event), platform).single()
         val state = WhatsNewTourState(ui.tour.size)
@@ -90,7 +110,7 @@ class WhatsNewTourRenderHarness {
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
                             WhatsNewTourContent(
                                 versionName = "1.1.0-z1", event = ui, state = state, onFinish = {},
-                                panel = platform == ChangelogPlatform.DESKTOP, playing = false, art = art,
+                                panel = platform == ChangelogPlatform.DESKTOP, playing = false, art = art, onReviewSettings = {},
                             )
                         }
                     }

@@ -175,7 +175,11 @@
         <h1 class="opening-title" id="openingTitle" hidden></h1>
       </div>
       <div class="opening-band">
-        <div class="opening-status" id="openingStatus"><span id="openingMessage"></span></div>
+        <div class="opening-head">
+          <div class="opening-status" id="openingStatus"><span id="openingMessage"></span>
+            <div class="opening-detail" id="openingDetail" hidden></div></div>
+          <button class="opening-play-now" id="openingPlayNow" type="button" hidden></button>
+        </div>
         <div class="opening-facts" id="openingFacts"></div>
         <div class="opening-provider" id="openingProvider" hidden></div>
         <div class="opening-footer">
@@ -220,6 +224,7 @@
            about it. Only its buttons take the pointer; everything around them reaches the video. -->
       <section class="party-banner" id="partyBanner" role="status" aria-live="polite" aria-hidden="true" data-tone="neutral">
         <span class="party-banner-dot" aria-hidden="true"></span>
+        <span class="party-banner-icon" aria-hidden="true"><svg><use id="partyBannerIconUse" href="#icon-sync"></use></svg></span>
         <span class="party-banner-avatars" id="partyBannerAvatars" aria-hidden="true"></span>
         <span class="party-banner-lines">
           <span class="party-banner-text" id="partyBannerText"></span>

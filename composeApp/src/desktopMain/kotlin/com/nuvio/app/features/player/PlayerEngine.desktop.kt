@@ -195,6 +195,9 @@ private fun NativePlayerSurface(
     val nvidiaRtxSuperResolutionEnabled = playerSettings.nvidiaRtxSuperResolutionEnabled
     val nvidiaRtxHdrEnabled = playerSettings.nvidiaRtxHdrEnabled
 
+    // Opening begins a frame after composition, and what the viewer wants may have changed by then.
+    val latestPlayWhenReady = rememberUpdatedState(playWhenReady)
+
     SideEffect {
         onControllerReady(readyController)
     }
@@ -257,7 +260,7 @@ private fun NativePlayerSurface(
             sourceAudioUrl = sourceAudioUrl,
             sourceHeaders = playbackHeaders,
             lavfOptions = clearKeys?.let(::clearKeyLavfOptions).orEmpty(),
-            playWhenReady = playWhenReady,
+            playWhenReady = latestPlayWhenReady.value,
             initialPositionMs = initialPositionMs,
             initialProgressFraction = initialProgressFraction,
             decoderPriority = decoderPriority,

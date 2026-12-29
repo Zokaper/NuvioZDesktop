@@ -92,6 +92,43 @@ class NativePlayerControllerTeardownTest {
     }
 
     @Test
+    fun playAskedForWhileThePlayerIsOpeningIsNotLost() {
+        val creating = CountDownLatch(1)
+        val allowCreate = CountDownLatch(1)
+        val told = CountDownLatch(1)
+        val asked = Collections.synchronizedList(mutableListOf<Pair<Long, Boolean>>())
+        val controller = NativePlayerController(
+            host = NativePlayerHost(),
+            nativeCreate = { _, _, _, _, _, _, _, _, _, _, _, _ ->
+                creating.countDown()
+                allowCreate.await()
+                41L
+            },
+            nativeSetPaused = { handle, paused -> asked += handle to paused; told.countDown() },
+            configureCreatedPlayer = {},
+            nativeDispose = {},
+            isHostDisplayable = { true },
+            resolveHostView = { 1L },
+        )
+        controller.attach(
+            sourceUrl = "https://example.invalid/a.mp4",
+            sourceHeaders = emptyMap(),
+            playWhenReady = false,
+            initialPositionMs = 0L,
+            decoderPriority = 0,
+            nvidiaRtxSuperResolutionEnabled = false,
+            onError = {},
+        )
+        assertTrue(creating.await(2, TimeUnit.SECONDS))
+        controller.pause()
+        controller.play()
+        allowCreate.countDown()
+        assertTrue(told.await(2, TimeUnit.SECONDS))
+        assertEquals(41L to false, asked.first())
+        controller.dispose()
+    }
+
+    @Test
     fun sourceGapsDisposeSuccessfulSupersededCreatesBeforeReplacementPublication() {
         val sourceA = "https://example.invalid/a.mp4"
         val sourceB = "https://example.invalid/b.mp4"

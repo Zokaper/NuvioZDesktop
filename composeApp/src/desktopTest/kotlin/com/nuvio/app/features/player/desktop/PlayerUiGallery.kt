@@ -6,6 +6,12 @@ import com.nuvio.app.features.player.PartyConnectionChip
 import com.nuvio.app.features.player.PartyStatusBridgeState
 import com.nuvio.app.features.player.PlayerControlsState
 import com.nuvio.app.features.player.PlayerControlsZState
+import com.nuvio.app.features.player.PlayerOpeningFact
+import com.nuvio.app.features.player.SUBTITLE_SYNC_BUSY
+import com.nuvio.app.features.player.SUBTITLE_SYNC_CHOOSE
+import com.nuvio.app.features.player.SUBTITLE_SYNC_DONE
+import com.nuvio.app.features.player.SUBTITLE_SYNC_FAILED
+import com.nuvio.app.features.player.SUBTITLE_SYNC_SMALL
 import com.nuvio.app.features.player.partyStatusBridgeState
 import com.nuvio.app.features.player.WatchTogetherBridgeInvite
 import com.nuvio.app.features.player.WatchTogetherHostSettings
@@ -146,13 +152,31 @@ class PlayerUiGallery {
         "status-outgoing" to PartyPlaybackStatusInputs(inParty = false, isHost = false, outgoingRequestTarget = seraph),
     )
 
+    private fun subtitleSync(kind: String, text: String, action: String = "", label: String = "") =
+        PartyStatusBridgeState(visible = true, kind = kind, text = text, action = action, actionLabel = label)
+
+    /** What `PlayerSubtitleSyncNotice.kt` sends; "-compact" pages have the controls hidden. */
+    private val subtitleSyncPages = listOf(
+        "subsync-busy" to subtitleSync(SUBTITLE_SYNC_BUSY, "Syncing subtitles…"),
+        "subsync-small" to subtitleSync(SUBTITLE_SYNC_SMALL, "Syncing subtitles…"),
+        "subsync-done" to subtitleSync(SUBTITLE_SYNC_DONE, "Subtitles synced"),
+        "subsync-switched" to subtitleSync(SUBTITLE_SYNC_DONE, "Switched to subtitles that fit"),
+        "subsync-failed" to subtitleSync(SUBTITLE_SYNC_FAILED, "Couldn't sync subtitles", SUBTITLE_SYNC_CHOOSE, "Choose another"),
+        // The start held for its subtitles, on the page's own loading screen.
+        "subsync-hold" to PartyStatusBridgeState(),
+    ).flatMap { (name, status) ->
+        val panel = watchTogetherBridgeState(WatchTogetherPanelState.Idle("Mayday", JoinPolicyControl(WatchJoinPolicy.direct), null), open = false)
+        listOf(Triple(name, panel, status), Triple("$name-compact", panel, status))
+    }
+
     @Test
     fun writeGallery() {
         outputDir.mkdirs()
-        listOf("controls.css", "controls.js").forEach { name ->
+        val html = resourceText("/player-ui/controls.html")
+        // Whatever the page asks for: a script missing here leaves every page stuck on its loading screen.
+        Regex("(?:src|href)=\"([\\w-]+\\.(?:js|css))\"").findAll(html).map { it.groupValues[1] }.forEach { name ->
             File(outputDir, name).writeText(resourceText("/player-ui/$name"))
         }
-        val html = resourceText("/player-ui/controls.html")
         val pages = fixtures.map { (name, watchTogether) -> Triple(name, watchTogether, PartyStatusBridgeState()) } +
             statusFixtures.flatMap { (name, inputs) ->
                 val line = checkNotNull(projectPartyPlaybackStatus(inputs)) { "$name projected no status" }
@@ -162,13 +186,14 @@ class PlayerUiGallery {
                     // The same line with the chrome hidden: compact, action gone.
                     Triple("$name-compact", panel, partyStatusBridgeState(line)),
                 )
-            }
+            } + subtitleSyncPages
         pages.forEach { (name, watchTogether, partyStatus) ->
             val payload = PlayerControlsState(
                 title = "Mayday",
                 episodeText = "",
                 controlsVisible = !name.endsWith("-compact"),
-                showOpeningOverlay = false,
+                showOpeningOverlay = name.startsWith("subsync-hold"),
+                openingTitle = "Mayday",
                 showSources = true,
                 durationMs = 7_200_000,
                 positionMs = 1_800_000,
@@ -176,6 +201,10 @@ class PlayerUiGallery {
                     showWatchTogether = true,
                     watchTogether = watchTogether,
                     partyStatus = partyStatus,
+                    openingStageLabel = "Syncing subtitles…",
+                    openingDetail = "Starts within 12 seconds",
+                    openingPlayNowLabel = "Play now",
+                    openingFacts = listOf(PlayerOpeningFact("Resolution", "4K"), PlayerOpeningFact("Size", "18.4 GB")),
                 ),
             ).toControlsJson(isFullscreen = false)
             val page = html.replace(

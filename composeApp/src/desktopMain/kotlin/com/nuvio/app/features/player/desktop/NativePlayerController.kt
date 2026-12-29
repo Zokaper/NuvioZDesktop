@@ -190,6 +190,9 @@ internal class NativePlayerController(
 
     @Volatile
     private var pendingSource: PendingSource? = null
+
+    /** Z: play or pause asked for while the player is still opening. Used to be dropped, and the film stayed as it opened. */
+    private var pausedWhileOpening: Boolean? = null
     @Volatile
     private var fallbackUserAgentHostToRemember: String? = null
     @Volatile
@@ -387,6 +390,7 @@ internal class NativePlayerController(
                 }
                 else -> {
                     pendingSource = pending
+                    pausedWhileOpening = null
                     true
                 }
             }
@@ -552,6 +556,8 @@ internal class NativePlayerController(
                     val accepted = synchronized(lifecycleLock) {
                         if (!releaseRequested && terminalReleaseFailure == null && pendingSource === pending) {
                             handle = created
+                            pausedWhileOpening?.let { paused -> runCatching { nativeSetPaused(created, paused) } }
+                            pausedWhileOpening = null
                             if (pending.disableAudio) {
                                 runCatching { NativePlayerBridge.selectAudioTrack(created, -1) }
                             }
@@ -1433,12 +1439,17 @@ internal class NativePlayerController(
 
     override fun play() {
         log.d { "play handle=$handle" }
-        handle.takeIf { it != 0L }?.let { nativeSetPaused(it, false) }
+        setPausedOrRemember(false)
     }
 
     override fun pause() {
         log.d { "pause handle=$handle" }
-        handle.takeIf { it != 0L }?.let { nativeSetPaused(it, true) }
+        setPausedOrRemember(true)
+    }
+
+    private fun setPausedOrRemember(paused: Boolean) {
+        val current = synchronized(lifecycleLock) { handle.also { if (it == 0L) pausedWhileOpening = paused } }
+        if (current != 0L) nativeSetPaused(current, paused)
     }
 
     /**
@@ -2272,6 +2283,10 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         append("\"openingScale\":").append(z.openingScale.takeIf { it.isFinite() && it > 0f } ?: 1f)
         append(',')
         appendJsonField("openingStageLabel", z.openingStageLabel)
+        append(',')
+        appendJsonField("openingDetail", z.openingDetail)
+        append(',')
+        appendJsonField("openingPlayNowLabel", z.openingPlayNowLabel)
         append(',')
         appendJsonField("openingAttemptLabel", z.openingAttemptLabel)
         append(',')

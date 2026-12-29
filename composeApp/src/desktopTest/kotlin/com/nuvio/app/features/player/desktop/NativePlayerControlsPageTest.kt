@@ -1,8 +1,15 @@
 package com.nuvio.app.features.player.desktop
 
+import com.nuvio.app.features.player.SUBTITLE_SYNC_BUSY
+import com.nuvio.app.features.player.SUBTITLE_SYNC_CHOOSE
+import com.nuvio.app.features.player.SUBTITLE_SYNC_DONE
+import com.nuvio.app.features.player.SUBTITLE_SYNC_FAILED
+import com.nuvio.app.features.player.SUBTITLE_SYNC_PLAY_NOW
+import com.nuvio.app.features.player.SUBTITLE_SYNC_SMALL
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class NativePlayerControlsPageTest {
@@ -176,6 +183,19 @@ class NativePlayerControlsPageTest {
         // source, which is asked while the chrome is hidden, stays full size.
         assertTrue(script.contains("classList.toggle(\"compact\", !state.controlsVisible && !asksAboutSource)"))
         assertTrue(script.contains("startsWith(\"stall\")"))
+    }
+
+    @Test
+    fun thePageKnowsEverySubtitleSyncNoticeKotlinSends() {
+        val html = resourceText("/player-ui/controls.html")
+        val script = resourceText("/player-ui/controls.js")
+        listOf(SUBTITLE_SYNC_BUSY, SUBTITLE_SYNC_SMALL, SUBTITLE_SYNC_DONE, SUBTITLE_SYNC_FAILED).forEach { kind ->
+            val icon = assertNotNull(Regex("\\b$kind: \"#([a-z-]+)\"").find(script), "no icon for $kind").groupValues[1]
+            assertTrue(html.contains("<symbol id=\"$icon\""), "$kind points at an icon the page does not have")
+        }
+        assertTrue(script.contains("\"$SUBTITLE_SYNC_CHOOSE\""))
+        assertTrue(script.contains("send(\"$SUBTITLE_SYNC_PLAY_NOW\", 0)"))
+        listOf("openingDetail", "openingPlayNow", "partyBannerIconUse").forEach { assertTrue(html.contains("id=\"$it\""), it) }
     }
 
     private fun resourceText(path: String): String =

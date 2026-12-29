@@ -22,7 +22,6 @@ import com.nuvio.app.core.ui.AppTheme
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.whatsnew.ChangelogAction
 import com.nuvio.app.features.whatsnew.ChangelogPlatform
-import com.nuvio.app.features.whatsnew.NewSettingsOfferContent
 import com.nuvio.app.features.whatsnew.DeviceSetupOfferContent
 import com.nuvio.app.features.whatsnew.WhatsNewCategory
 import com.nuvio.app.features.whatsnew.WhatsNewEventUi
@@ -114,12 +113,7 @@ class LanguageSettingsRenderHarness {
             }
         }
         for ((w, h) in listOf(1280 to 820, 420 to 900)) {
-            render("offer-$w", w, h, failures) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    NewSettingsOfferContent(onYes = {}, onNo = {}, onBackToWhatsNew = {})
-                }
-            }
-            // Device Setup redesign (2026-10-24): the other offer, through the same dialog.
+            // Device Setup redesign (2026-10-24).
             render("device-offer-$w", w, h, failures) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     DeviceSetupOfferContent(onYes = {}, onNo = {})

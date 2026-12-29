@@ -577,6 +577,39 @@ button:disabled {
 .party-banner[data-tone="error"] .party-banner-dot { background: #ef7a90; }
 .party-banner[data-tone="error"] { border-color: rgba(239, 122, 144, .5); }
 
+/* Subtitle sync (`PlayerSubtitleSyncNotice.kt`): an icon in place of the dot, and once it has said so for a
+   few seconds, only the icon, in the corner. */
+.party-banner-icon { display: none; }
+.party-banner[data-kind^="SubtitleSync"] .party-banner-dot { display: none; }
+.party-banner[data-kind^="SubtitleSync"] .party-banner-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+.party-banner-icon svg { width: 20px; height: 20px; fill: currentColor; }
+.party-banner[data-kind="SubtitleSyncBusy"] .party-banner-icon svg,
+.party-banner[data-kind="SubtitleSyncSmall"] .party-banner-icon svg { animation: subtitle-sync-turn 1.4s linear infinite; }
+.party-banner[data-kind="SubtitleSyncDone"] .party-banner-icon { background: #3fae6b; }
+.party-banner[data-kind="SubtitleSyncFailed"] .party-banner-icon { background: #e0a458; color: #1a1205; }
+.party-banner[data-kind="SubtitleSyncDone"] .party-banner-icon svg,
+.party-banner[data-kind="SubtitleSyncFailed"] .party-banner-icon svg { width: 15px; height: 15px; }
+.party-banner[data-kind="SubtitleSyncSmall"] {
+  left: auto;
+  right: var(--hp);
+  top: calc(28px + env(safe-area-inset-top));
+  transform: none;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.party-banner[data-kind="SubtitleSyncSmall"].under-header { top: calc(84px + env(safe-area-inset-top)); }
+.party-banner[data-kind="SubtitleSyncSmall"] .party-banner-lines { display: none; }
+@keyframes subtitle-sync-turn { to { transform: rotate(-360deg); } }
+
 .party-banner-avatars {
   display: inline-flex;
   flex: 0 0 auto;
@@ -2271,8 +2304,21 @@ button:disabled {
   gap: 12px;
 }
 
+.opening-head { width: 100%; display: flex; align-items: center; gap: 16px; }
+.opening-detail { margin-top: 3px; font-size: 14px; font-weight: 400; color: rgba(255, 255, 255, .72); }
+.opening-detail[hidden], .opening-play-now[hidden] { display: none; }
+.opening-play-now {
+  flex: 0 0 auto; border: 0; cursor: pointer;
+  min-height: 42px; padding: 0 22px; border-radius: 14px;
+  background: #f5f7f8; color: #111;
+  font: inherit; font-size: 15px; font-weight: 700;
+}
+.opening-play-now:hover { background: #fff; }
+.opening-play-now:focus-visible { outline: 2px solid var(--theme-selected-ring); outline-offset: 2px; }
+
 .opening-status {
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   color: #fff;
   font-size: 16px;
   line-height: 1.35;

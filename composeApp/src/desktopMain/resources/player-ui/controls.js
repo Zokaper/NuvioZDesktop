@@ -80,6 +80,9 @@ const openingFacts = document.getElementById("openingFacts");
 const openingProvider = document.getElementById("openingProvider");
 const openingRelease = document.getElementById("openingRelease");
 const openingManualButton = document.getElementById("openingManualButton");
+const openingDetail = document.getElementById("openingDetail");
+const openingPlayNow = document.getElementById("openingPlayNow");
+const partyBannerIconUse = document.getElementById("partyBannerIconUse");
 const partyBanner = document.getElementById("partyBanner");
 const partyBannerText = document.getElementById("partyBannerText");
 const partyBannerDetail = document.getElementById("partyBannerDetail");
@@ -2788,6 +2791,11 @@ const renderOpeningOverlay = suppress => {
   openingProvider.textContent = providerText;
   openingProvider.hidden = !providerText;
   openingRelease.textContent = releaseText;
+  const detailText = String(state.openingDetail || "").trim();
+  openingDetail.textContent = detailText;
+  openingDetail.hidden = !detailText;
+  openingPlayNow.textContent = String(state.openingPlayNowLabel || "");
+  openingPlayNow.hidden = !state.openingPlayNowLabel;
   if (openingManualButton) {
     openingManualButton.hidden = !state.openingOffersManualEscape;
     openingManualButton.textContent = state.openingManualEscapeLabel || "";
@@ -2846,6 +2854,14 @@ const setPartyBannerButton = (button, command, label) => {
   button.textContent = text;
 };
 
+/** The kinds `PlayerSubtitleSyncNotice.kt` sends. */
+const SUBTITLE_SYNC_ICONS = {
+  SubtitleSyncBusy: "#icon-sync",
+  SubtitleSyncSmall: "#icon-sync",
+  SubtitleSyncDone: "#icon-check",
+  SubtitleSyncFailed: "#icon-sync-status-priority",
+};
+
 /**
  * The party status pill, drawn from `state.partyStatus`. Which line, which words, which command:
  * all decided in Kotlin (`PartyPlaybackStatus.kt`, `partyStatusBridgeState`).
@@ -2867,8 +2883,14 @@ const renderPartyBanner = suppress => {
   partyBannerDetail.textContent = detailText;
   partyBannerDetail.hidden = detailText.length === 0;
   partyBanner.dataset.tone = String(status.tone || "neutral");
-  // A question about the source is asked while the controls are hidden, so it keeps its buttons.
-  const asksAboutSource = String(status.action || "").startsWith("stall");
+  const kind = String(status.kind || "");
+  partyBanner.dataset.kind = kind;
+  const icon = SUBTITLE_SYNC_ICONS[kind] || "#icon-sync";
+  if (partyBannerIconUse.getAttribute("href") !== icon) partyBannerIconUse.setAttribute("href", icon);
+  partyBanner.classList.toggle("under-header", Boolean(state.controlsVisible));
+  // A question about the source, or word about the subtitles, comes while the controls are hidden, so it
+  // keeps its size and its buttons.
+  const asksAboutSource = String(status.action || "").startsWith("stall") || kind.startsWith("SubtitleSync");
   partyBanner.classList.toggle("compact", !state.controlsVisible && !asksAboutSource);
   const people = Array.isArray(status.people) ? status.people.slice(0, 2) : [];
   const peopleKey = people.map(person => `${person.name}|${person.avatarUrl}|${person.colorHex}`).join(",");
@@ -2895,6 +2917,7 @@ partyBanner.addEventListener("click", event => {
   event.stopPropagation();
   noteChromeActivity(true);
   send(target.dataset.statusCommand, 0);
+  if (target.dataset.statusCommand === "subtitleSyncChoose") openPlayerModal("subtitles");
 });
 
 const PARTY_STATUS_TONES = ["ready", "working", "failed", "offline", "paused", "buffering", "reconnecting", "lobby"];
@@ -4051,6 +4074,11 @@ toggle.addEventListener("pointerdown", event => {
   if (!event.isPrimary || event.button !== 0) return;
   suppressNextPointerToggleClick = true;
   requestPlaybackState("setPlaybackState", true);
+});
+
+openingPlayNow.addEventListener("click", event => {
+  event.stopPropagation();
+  send("subtitleSyncPlayNow", 0);
 });
 
 openingOverlay.addEventListener("click", event => {
