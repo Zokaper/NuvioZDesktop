@@ -94,7 +94,12 @@ import com.nuvio.app.features.playback.PlaybackLoadingController
 import com.nuvio.app.features.playback.PlaybackLoadingFacts
 import com.nuvio.app.features.playback.PlaybackLoadingState
 import com.nuvio.app.features.playback.PlaybackProgressStep
+import com.nuvio.app.features.debrid.TorboxState
+import com.nuvio.app.features.debrid.TorboxStatus
+import com.nuvio.app.features.debrid.rememberTorboxState
+import com.nuvio.app.features.playback.asksTorbox
 import com.nuvio.app.features.playback.playbackProblemActionLabel
+import com.nuvio.app.features.playback.torboxStatusText
 import com.nuvio.app.features.playback.playbackProblemActions
 import com.nuvio.app.features.playback.playbackProblemText
 import com.nuvio.app.features.playback.PlaybackQualityOptions
@@ -741,6 +746,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             title = chapter.title ?: stringResource(Res.string.compose_player_chapter_number, index + 1),
         )
     }
+    val asksTorbox = problem?.asksTorbox() == true
+    val torboxState = rememberTorboxState(asksTorbox)
     val playerControlsState = PlayerControlsState(
         chapters = controlChapters,
         chapterTitleEnabled = playerSettingsUiState.chapterTitleEnabled,
@@ -1020,6 +1027,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 .providerLine(openingLoadingState.facts)
                 .orEmpty(),
             openingReleaseName = openingLoadingState.releaseName.orEmpty(),
+            playbackErrorStatusShown = asksTorbox,
+            playbackErrorStatusTrouble = torboxState == TorboxState.Trouble,
+            playbackErrorStatusText = torboxStatusText(torboxState).orEmpty(),
+            playbackErrorStatusLink = if (torboxState == TorboxState.Checking) "" else stringResource(Res.string.problem_torbox_link),
             partyStatus = connectionStatus ?: stallStatus
                 ?: partyStatusBridgeState(partyStatusLine, suppressed = playerControlsLocked),
             watchTogether = watchTogetherBridge,
@@ -1747,6 +1758,10 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
     when (type) {
         // Z: a button on the error screen, by position.
         "problemAction" -> return handleProblemActionAt(value.toInt())
+        "problemStatus" -> {
+            args.onOpenExternalUrl?.invoke(TorboxStatus.PAGE_URL)
+            return true
+        }
         "stallSwitch", "stallNotNow", "stallUndo" -> return handleStallAction(type)
         "cursorActivity" -> {
             if (!playerControlsLocked) {
