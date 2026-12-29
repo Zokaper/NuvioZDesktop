@@ -107,6 +107,8 @@ import com.nuvio.app.features.playback.PlaybackQualitySheet
 import com.nuvio.app.features.playback.PlaybackSelectionResult
 import com.nuvio.app.features.playback.PlaybackSourceCandidate
 import com.nuvio.app.features.playback.PlaybackSourceSelector
+import com.nuvio.app.features.report.ProblemReports
+import com.nuvio.app.features.report.ReportOrigin
 import com.nuvio.app.features.playback.playbackSelectionContextOf
 import com.nuvio.app.features.playback.playbackFactSlotLabelRes
 import com.nuvio.app.features.playback.rememberLanguageNamer
@@ -1031,6 +1033,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             playbackErrorStatusTrouble = torboxState == TorboxState.Trouble,
             playbackErrorStatusText = torboxStatusText(torboxState).orEmpty(),
             playbackErrorStatusLink = if (torboxState == TorboxState.Checking) "" else stringResource(Res.string.problem_torbox_link),
+            playbackErrorReport = stringResource(Res.string.report_this),
             partyStatus = connectionStatus ?: stallStatus
                 ?: partyStatusBridgeState(partyStatusLine, suppressed = playerControlsLocked),
             watchTogether = watchTogetherBridge,
@@ -1760,6 +1763,11 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
         "problemAction" -> return handleProblemActionAt(value.toInt())
         "problemStatus" -> {
             args.onOpenExternalUrl?.invoke(TorboxStatus.PAGE_URL)
+            return true
+        }
+        "reportProblem" -> {
+            // 1 from the error screen's own link, 0 from the shortcut, which can be pressed over any of it.
+            if (value.toInt() == 1 || errorMessage != null) reportPlaybackProblem() else ProblemReports.open(ReportOrigin.Shortcut)
             return true
         }
         "stallSwitch", "stallNotNow", "stallUndo" -> return handleStallAction(type)
@@ -3114,6 +3122,7 @@ private fun BoxScope.RenderPlaybackOverlays(
                     ?: playerSettingsUiState.preferredAudioLanguage,
             ),
             formatSize = ::formatFileSize,
+            onReportError = ::reportPlaybackProblem,
             onCopyErrorDetails = errorMessage?.let { message ->
                 {
                     val label = PlaybackSourceSelector.describe(activeSourceFacts)

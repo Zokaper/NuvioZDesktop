@@ -106,6 +106,7 @@ open class MainActivity : AppCompatActivity() {
         SentryInitializer.start(application)
         super.onCreate(savedInstanceState)
         AndroidDebugBuild.initialize(applicationContext)
+        com.nuvio.app.features.report.ReportAndroid.start(this) // Z
         AutoSyncPreferencesAndroid.initialize(applicationContext) // AutoSync hook
         AudioSyncFallback.initialize(applicationContext)
         window.setBackgroundDrawableResource(R.color.nuvio_background)
@@ -185,7 +186,19 @@ open class MainActivity : AppCompatActivity() {
 
         setContent {
             App()
+            com.nuvio.app.features.report.ReportHost() // Z
         }
+    }
+
+    // Z: shake to report.
+    override fun onResume() {
+        super.onResume()
+        com.nuvio.app.features.report.ReportAndroid.resumed(this)
+    }
+
+    override fun onPause() {
+        com.nuvio.app.features.report.ReportAndroid.paused(this)
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
