@@ -13,7 +13,7 @@ on a friend's M5 MacBook Pro first, and on GitHub's Mac only when that one does 
   Real releases still build on GitHub. The launch check of the GitHub job is left out there: it would open a window on
   someone's own Mac.
 
-## Report a problem (2026-12-29, on `claude/report-a-problem`, not merged)
+## Report a problem (2026-12-29, merged, first in Debug 153)
 
 From mobile by cherry-pick, see its `STATUS.md`. Only here, in `DesktopProblemReports.kt`:
 - Ctrl+Shift+B: an AWT key listener for the app, and `controls.js` for the player page, which AWT never hears. Both open the same form.
@@ -21,7 +21,7 @@ From mobile by cherry-pick, see its `STATUS.md`. Only here, in `DesktopProblemRe
 - An error on a background thread does not end the app, so a noted crash is forgotten after 10 seconds of still running.
   Java's own `hs_err_pid` files tell of crashes in native code.
 
-## What's New as a tour (2026-12-29, branch `claude/whats-new-tour`, not merged, not in any build)
+## What's New as a tour (2026-12-29, merged, first in Debug 153)
 
 Big updates open as a click-through tour; the shared part is described in mobile `STATUS.md`. Only here:
 
