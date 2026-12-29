@@ -1,5 +1,12 @@
 Last updated: 2026-12-29
 
+## Social says why it cannot connect (2026-12-29)
+
+A tester's network probably blocked `api.zokaper.cc` and all anybody saw was "Could not connect to Social". `ConnectionFailure.kt` now tells an address that
+cannot be found, no answer in time, a failed secure connection, a refused one and a server error apart; the screen names the reason and the address, the log
+gets the reason and the error's class names, never its message (that can carry a key). **No second address on purpose** (maintainer, 2026-12-29): the point of
+`api.zokaper.cc` is that it is ours.
+
 ## Debug builds use a private Mac first (2026-12-29)
 
 GitHub is short of Apple Silicon Macs: in December 105 of 171 jobs were cancelled after 15 minutes without one. `desktop-debug-release.yml` now builds the Mac app
@@ -12,6 +19,8 @@ on a friend's M5 MacBook Pro first, and on GitHub's Mac only when that one does 
 - Measured there: iPhone Debug 3 min (GitHub 25), desktop Debug 4 min (17), iPhone Release from scratch 16 min (148 on GitHub's Intel Mac).
   Real releases still build on GitHub. The launch check of the GitHub job is left out there: it would open a window on
   someone's own Mac.
+- **Android and Windows** keep their work too, in GitHub's cache (`debug-*-work-*`, `debug-*-downloads-*`), and the Android tests run beside the APK instead of
+  before it. `fresh` on the workflow ignores it. A cache belongs to its branch: the first Debug build on a new branch is a slow one, unless `Dev` has a cache.
 
 ## Report a problem (2026-12-29, merged, first in Debug 153)
 
