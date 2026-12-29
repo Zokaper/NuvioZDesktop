@@ -74,7 +74,7 @@ jobs:
     needs: metadata
     runs-on: windows-2022
     permissions:
-      contents: read
+      contents: write  # the pinned runtime is in a draft release, invisible without this
       actions: write  # removes older saved work
     env:
       GRADLE_USER_HOME: D:\gradle-home  # the runner's faster disk
