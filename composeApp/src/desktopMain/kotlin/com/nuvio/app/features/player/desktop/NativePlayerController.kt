@@ -2343,6 +2343,8 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRe
         append(',')
         appendJsonField("playbackErrorStatusLink", z.playbackErrorStatusLink)
         append(',')
+        appendJsonField("playbackErrorReport", z.playbackErrorReport)
+        append(',')
         appendJsonField("showSources", showSources)
         append(',')
         appendJsonField("showEpisodes", showEpisodes)

@@ -52,6 +52,8 @@ import com.nuvio.app.features.player.desktop.NativePlayerBridge
 import com.nuvio.app.features.player.desktop.applyNativeDesktopWindowChrome
 import com.nuvio.app.features.player.desktop.configureMacosWindowBeforePeer
 import com.nuvio.app.features.player.desktop.installDesktopAppFullscreenShortcuts
+import com.nuvio.app.features.report.DesktopProblemReports
+import com.nuvio.app.features.report.DesktopReportHost
 import com.nuvio.app.features.settings.installDesktopUiZoomShortcuts
 import com.nuvio.app.features.player.desktop.macosTitleBarDoubleClick
 import com.nuvio.app.features.player.desktop.MacosAppMenuBar
@@ -142,6 +144,7 @@ fun main(args: Array<String>) {
     // touchpad input itself on Windows (see DesktopWheelSmoothing).
     DesktopWheelSmoothing.disableComposeWheelSmoothing()
     SentryInitializer.start()
+    DesktopProblemReports.start(com.nuvio.app.core.storage.DesktopStorage.resolveAppDataDir().toFile())
     DesktopJnaBootstrap.configure()
     configureDesktopQuickJsLibrary()
     configureDesktopChrome()
@@ -391,11 +394,13 @@ fun main(args: Array<String>) {
                 )
                 val uninstallFullscreenShortcuts = installDesktopAppFullscreenShortcuts(window)
                 val uninstallZoomShortcuts = installDesktopUiZoomShortcuts()
+                val uninstallReportShortcut = DesktopProblemReports.installShortcut()
                 val untrackMaximizedBounds = window.trackMaximizedBoundsForCurrentScreen()
                 onDispose {
                     fullscreenController.dispose(window)
                     uninstallFullscreenShortcuts()
                     uninstallZoomShortcuts()
+                    uninstallReportShortcut()
                     untrackMaximizedBounds()
                     unregisterFullscreenToggle()
                 }
@@ -427,6 +432,7 @@ fun main(args: Array<String>) {
             }
 
             if (smokePlayerUrl == null) {
+                DesktopReportHost(window)
                 ClickableHandCursor(window)
                 DesktopWheelSmoothing.FrameDriver()
                 Box(

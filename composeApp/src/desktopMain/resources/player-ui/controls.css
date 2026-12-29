@@ -1858,6 +1858,10 @@ button:disabled {
   text-underline-offset: 3px;
 }
 
+.playback-error-report {
+  margin: 6px 0 0;
+}
+
 .playback-error-actions {
   display: flex;
   flex-wrap: wrap;

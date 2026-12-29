@@ -20,6 +20,11 @@ playbackErrorStatusLink.addEventListener("click", event => {
   event.stopPropagation();
   send("problemStatus", 0);
 });
+const playbackErrorReport = document.getElementById("playbackErrorReport");
+playbackErrorReport.addEventListener("click", event => {
+  event.stopPropagation();
+  send("reportProblem", 1);
+});
 const pauseMetadataOverlay = document.getElementById("pauseMetadataOverlay");
 const pauseWatchingLabel = document.getElementById("pauseWatchingLabel");
 const pauseLogo = document.getElementById("pauseLogo");
@@ -342,6 +347,7 @@ let state = {
   playbackErrorStatusTrouble: false,
   playbackErrorStatusText: "",
   playbackErrorStatusLink: "",
+  playbackErrorReport: "",
   sourcesPanelTitle: "Sources",
   episodesPanelTitle: "Episodes",
   streamsPanelTitle: "Streams",
@@ -3307,6 +3313,7 @@ const renderPlaybackError = () => {
   playbackErrorStatus.classList.toggle("is-trouble", Boolean(state.playbackErrorStatusTrouble));
   playbackErrorStatusText.textContent = state.playbackErrorStatusText || "";
   playbackErrorStatusLink.textContent = state.playbackErrorStatusLink || "";
+  playbackErrorReport.textContent = state.playbackErrorReport || "";
   renderPlaybackErrorActions(actionText || "Go back");
 
   return showError;
@@ -5037,6 +5044,12 @@ document.addEventListener("keyup", event => {
 });
 
 document.addEventListener("keydown", event => {
+  // Report a problem, on every screen of the player. The rest of the app hears it by itself.
+  if (event.code === "KeyB" && event.shiftKey && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    if (!event.repeat) send("reportProblem", 0);
+    return;
+  }
   if (event.key === "Escape" && isPartyConfirmOpen()) {
     event.preventDefault();
     closePartyConfirm();

@@ -225,6 +225,7 @@ data class PlayerControlsZState(
     val playbackErrorStatusTrouble: Boolean = false,
     val playbackErrorStatusText: String = "",
     val playbackErrorStatusLink: String = "",
+    val playbackErrorReport: String = "",
 )
 
 data class PlayerControlsState(
