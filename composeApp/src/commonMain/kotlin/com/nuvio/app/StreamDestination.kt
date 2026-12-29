@@ -866,6 +866,17 @@ internal fun StreamDestination(
             }
         }
     }
+    // Z: worked out here and not inside the effects that pick. An effect sees the streams as they are when it runs, but
+    // [playbackCandidates] as they were when it was composed: with sources that were already known, Instant saw "ready"
+    // beside a list still empty, and gave up on a title that had good ones.
+    val sourcesSettled = com.nuvio.app.features.playback.isStreamlinedSelectionReady(
+        requestToken = streamsUiState.requestToken,
+        expectedRequestToken = expectedStreamsRequestToken,
+        isAnyLoading = streamsUiState.isAnyLoading,
+        candidateCount = playbackCandidates.size,
+        hasTerminalEmptyState = streamsUiState.emptyStateReason != null,
+        hasStreams = streamsUiState.groups.any { it.streams.isNotEmpty() },
+    )
     /**
      * The facts for the candidate currently armed, for the loading screen's band.
      *
@@ -1047,7 +1058,7 @@ internal fun StreamDestination(
         manualSourceListRequested,
         partyTieredSources,
         streamsUiState.requestToken,
-        streamsUiState.isAnyLoading,
+        sourcesSettled,
         streamsUiState.emptyStateReason,
     ) {
         if (!isPartyResolution || partyResolutionHandled || manualSourceListRequested) return@LaunchedEffect
@@ -1055,14 +1066,7 @@ internal fun StreamDestination(
         // is doing on the party's behalf has to be visible somewhere that outlives it.
         partyRealizationKey?.let(PartySourceRealizer::matching)
         val decision = decidePartyRealization(
-            catalogueSettled = com.nuvio.app.features.playback.isStreamlinedSelectionReady(
-                requestToken = streamsUiState.requestToken,
-                expectedRequestToken = expectedStreamsRequestToken,
-                isAnyLoading = streamsUiState.isAnyLoading,
-                candidateCount = playbackCandidates.size,
-                hasTerminalEmptyState = streamsUiState.emptyStateReason != null,
-                hasStreams = streamsUiState.groups.any { it.streams.isNotEmpty() },
-            ),
+            catalogueSettled = sourcesSettled,
             tiered = partyTieredSources,
         )
         when (decision) {
@@ -1200,8 +1204,7 @@ internal fun StreamDestination(
             !qualitySheetDismissed && !autoPlaybackStarting && !playbackHandedOff &&
             (playbackRouteDecision is PlaybackRouteDecision.AutoPick || playbackRouteDecision is PlaybackRouteDecision.ShowQualitySheet)
         return when {
-            !picksUntouched || streamsUiState.requestToken != expectedStreamsRequestToken || streamsUiState.isAnyLoading -> null
-            streamsUiState.groups.isEmpty() && streamsUiState.emptyStateReason == null -> null
+            !picksUntouched || !sourcesSettled -> null
             notOutYet != null && !alreadyBegun && !looksReleased(playbackCandidates, playbackSelectionContext.identity) ->
                 NOT_OUT_YET_SOURCE_LIST_PATH
             playbackCandidates.isNotEmpty() && playbackQualityOptions.isEmpty() -> OTHER_TITLES_SOURCE_LIST_PATH
@@ -2184,20 +2187,11 @@ internal fun StreamDestination(
         pendingStreamlinedOptionId,
         playbackQualityOptions,
         streamsUiState.requestToken,
-        streamsUiState.isAnyLoading,
+        sourcesSettled,
         streamsUiState.emptyStateReason,
     ) {
         if (!streamlinedSelectionPending) return@LaunchedEffect
-        if (
-            !com.nuvio.app.features.playback.isStreamlinedSelectionReady(
-                requestToken = streamsUiState.requestToken,
-                expectedRequestToken = expectedStreamsRequestToken,
-                isAnyLoading = streamsUiState.isAnyLoading,
-                candidateCount = playbackCandidates.size,
-                hasTerminalEmptyState = streamsUiState.emptyStateReason != null,
-                hasStreams = streamsUiState.groups.any { it.streams.isNotEmpty() },
-            )
-        ) return@LaunchedEffect
+        if (!sourcesSettled) return@LaunchedEffect
 
         if (refuseUntrusted()) return@LaunchedEffect
 
@@ -2247,23 +2241,14 @@ internal fun StreamDestination(
         connectionSettled,
         playbackQualityOptions,
         streamsUiState.requestToken,
-        streamsUiState.isAnyLoading,
+        sourcesSettled,
         streamsUiState.emptyStateReason,
     ) {
         if (playbackRouteDecision !is PlaybackRouteDecision.AutoPick) return@LaunchedEffect
         if (isPartyResolution) return@LaunchedEffect
         if (instantSelectionHandled) return@LaunchedEffect
         if (qualitySheetDismissed || manualSourceListRequested) return@LaunchedEffect
-        if (
-            !com.nuvio.app.features.playback.isStreamlinedSelectionReady(
-                requestToken = streamsUiState.requestToken,
-                expectedRequestToken = expectedStreamsRequestToken,
-                isAnyLoading = streamsUiState.isAnyLoading,
-                candidateCount = playbackCandidates.size,
-                hasTerminalEmptyState = streamsUiState.emptyStateReason != null,
-                hasStreams = streamsUiState.groups.any { it.streams.isNotEmpty() },
-            )
-        ) return@LaunchedEffect
+        if (!sourcesSettled) return@LaunchedEffect
         if (!connectionSettled) return@LaunchedEffect
         // The metered question is still on screen. Answering it is what makes
         // `maxHeight` knowable, so there is nothing to decide until it lands.
