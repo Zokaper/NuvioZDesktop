@@ -42,6 +42,7 @@ class PlaybackProblemRenderHarness {
                             episodeCode = "S1 E1",
                             sourceLabel = "1080p · WEB-DL · TorBox",
                             onCopyDetails = {},
+                            onReport = {},
                             torbox = when (name) {
                                 "torbox-trouble" -> TorboxState.Trouble
                                 "torbox-fine" -> TorboxState.Fine
