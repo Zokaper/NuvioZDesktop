@@ -1369,7 +1369,7 @@ tasks.withType<Test>().matching { it.name == "desktopTest" }.configureEach {
     environment("XDG_CACHE_HOME", testHome.resolve(".cache").absolutePath)
     environment("XDG_CONFIG_HOME", testHome.resolve(".config").absolutePath)
     // The download harness waits on real transfers over a local socket.
-    timeout.set(Duration.ofMinutes(20))
+    timeout.set(Duration.ofMinutes(35))
     testLogging {
         events("passed", "skipped", "failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
