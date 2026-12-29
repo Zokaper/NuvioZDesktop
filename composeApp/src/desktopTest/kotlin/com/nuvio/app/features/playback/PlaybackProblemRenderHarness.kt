@@ -4,6 +4,7 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
 import com.nuvio.app.core.ui.AppTheme
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.features.debrid.TorboxState
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 import kotlin.test.Test
@@ -20,6 +21,11 @@ class PlaybackProblemRenderHarness {
         "start" to PlaybackProblem(PlaybackProblemKind.DidNotStart, hasNextSource = true),
         "decode" to PlaybackProblem(PlaybackProblemKind.CannotDecode, hasNextSource = true),
         "download" to PlaybackProblem(PlaybackProblemKind.DamagedDownload),
+        "torbox-trouble" to PlaybackProblem(PlaybackProblemKind.NoneWouldPlay, triedCount = 3, fromTorbox = true),
+        "torbox-fine" to PlaybackProblem(PlaybackProblemKind.StoppedWorking, minutesIn = 12, hasNextSource = true, fromTorbox = true),
+        "torbox-silent" to PlaybackProblem(PlaybackProblemKind.DidNotStart, fromTorbox = true),
+        "not-out-yet" to PlaybackProblem(PlaybackProblemKind.NotOutYet, releaseDate = "18 December 2026"),
+        "other-titles" to PlaybackProblem(PlaybackProblemKind.OnlyOtherTitles),
     )
 
     @Test
@@ -36,6 +42,11 @@ class PlaybackProblemRenderHarness {
                             episodeCode = "S1 E1",
                             sourceLabel = "1080p · WEB-DL · TorBox",
                             onCopyDetails = {},
+                            torbox = when (name) {
+                                "torbox-trouble" -> TorboxState.Trouble
+                                "torbox-fine" -> TorboxState.Fine
+                                else -> TorboxState.Unknown
+                            },
                         )
                     }
                 }

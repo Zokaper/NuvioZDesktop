@@ -34,6 +34,8 @@ class HomePrefetchTest {
                 }
             }
         }
+        // Preparing uses what is left of a frame, and a busy machine has nothing left in some.
+        compose.waitUntil("the next row is prepared", timeoutMillis = 10_000) { 2 in measured }
         compose.mainClock.advanceTimeBy(500)
         compose.runOnIdle {
             assertEquals(listOf(0, 1), state.layoutInfo.visibleItemsInfo.map { it.index })

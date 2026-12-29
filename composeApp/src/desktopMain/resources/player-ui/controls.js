@@ -13,6 +13,13 @@ const playbackErrorTitle = document.getElementById("playbackErrorTitle");
 const playbackErrorMessage = document.getElementById("playbackErrorMessage");
 const playbackErrorShow = document.getElementById("playbackErrorShow");
 const playbackErrorActions = document.getElementById("playbackErrorActions");
+const playbackErrorStatus = document.getElementById("playbackErrorStatus");
+const playbackErrorStatusText = document.getElementById("playbackErrorStatusText");
+const playbackErrorStatusLink = document.getElementById("playbackErrorStatusLink");
+playbackErrorStatusLink.addEventListener("click", event => {
+  event.stopPropagation();
+  send("problemStatus", 0);
+});
 const pauseMetadataOverlay = document.getElementById("pauseMetadataOverlay");
 const pauseWatchingLabel = document.getElementById("pauseWatchingLabel");
 const pauseLogo = document.getElementById("pauseLogo");
@@ -331,6 +338,10 @@ let state = {
   playbackErrorMessage: "",
   playbackErrorActionLabel: "Go back",
   playbackErrorActions: [],
+  playbackErrorStatusShown: false,
+  playbackErrorStatusTrouble: false,
+  playbackErrorStatusText: "",
+  playbackErrorStatusLink: "",
   sourcesPanelTitle: "Sources",
   episodesPanelTitle: "Episodes",
   streamsPanelTitle: "Streams",
@@ -3292,6 +3303,10 @@ const renderPlaybackError = () => {
   playbackErrorShow.textContent = String(state.title || "").trim();
   playbackErrorTitle.textContent = titleText || "Playback error";
   playbackErrorMessage.textContent = messageText;
+  playbackErrorStatus.hidden = !state.playbackErrorStatusShown;
+  playbackErrorStatus.classList.toggle("is-trouble", Boolean(state.playbackErrorStatusTrouble));
+  playbackErrorStatusText.textContent = state.playbackErrorStatusText || "";
+  playbackErrorStatusLink.textContent = state.playbackErrorStatusLink || "";
   renderPlaybackErrorActions(actionText || "Go back");
 
   return showError;

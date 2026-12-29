@@ -1831,6 +1831,33 @@ button:disabled {
   text-wrap: pretty;
 }
 
+/* Keeps its height while TorBox is being asked, so the buttons below never move. */
+.playback-error-status {
+  min-height: 32px;
+  margin: -6px 0 0;
+  color: rgba(255, 255, 255, .78);
+  font-size: 16px;
+  line-height: 32px;
+}
+
+.playback-error-status[hidden] {
+  display: none;
+}
+
+.playback-error-status.is-trouble {
+  color: #fff;
+  font-weight: 600;
+}
+
+.playback-error-status button {
+  padding: 0 6px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .playback-error-actions {
   display: flex;
   flex-wrap: wrap;
