@@ -1,5 +1,15 @@
 Last updated: 2026-12-29
 
+## What's New as a tour (2026-12-29, branch `claude/whats-new-tour`, not merged, not in any build)
+
+Big updates open as a click-through tour; the shared part is described in mobile `STATUS.md`. Only here:
+
+- It is a panel of up to 1100 x 700 over the dimmed app, with a close button. Close, Escape and a controller's B all count as seen.
+- **Arrow keys and controllers never reach a dialog through Compose**: the app's key dispatcher takes them first and would move the ring on the Home behind it.
+  `TourInputBridge` borrows the hook the player uses (`ControllerFocusEngine.setPlayerEventHandler`) while the tour is open and gives it back afterwards.
+- Checked: `WhatsNewTourTest` (the real dialog: Next, Skip, Close, Escape, arrows, bumpers, replay from Settings) and `WhatsNewTourRenderHarness`
+  (pictures at seven screen sizes, in `build/whatsnew-tour-render/`). **Not yet seen in the installed app, nor with a real controller.**
+
 ## The right title, or none; TorBox's status (2026-12-29, after Debug 149)
 
 From mobile by cherry-pick, see its `STATUS.md`. Debug 150 was prepared but never published (GitHub had no Mac), so **Debug 151** (published 2026-12-29) brings both. Only here:
