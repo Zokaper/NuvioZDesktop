@@ -11,6 +11,11 @@ name: Desktop debug release
 
 on:
   workflow_dispatch:
+    inputs:
+      fresh:
+        description: 'Ignore the Windows work saved by earlier runs and build from scratch'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -68,7 +73,11 @@ jobs:
     name: Windows x64 debug package
     needs: metadata
     runs-on: windows-2022
+    permissions:
+      contents: read
+      actions: write  # removes older saved work
     env:
+      GRADLE_USER_HOME: D:\gradle-home  # the runner's faster disk
       LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_DESKTOP_LOCAL_PROPERTIES_BASE64 }}
       # Official builds must bundle a working TMDB key; the build refuses a blank one.
       TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
@@ -133,14 +142,38 @@ jobs:
           (Join-Path $javaHome 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      # Downloads change rarely and are saved once per set of versions. Compiled work is saved after every run, so the next
+      # Debug build only compiles what changed. Debug only: real releases build from scratch in desktop-release.yml.
+      - name: Restore downloads
+        uses: actions/cache@v5
+        with:
+          path: |
+            D:\gradle-home\caches
+            D:\gradle-home\wrapper
+          key: debug-windows-downloads-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts') }}
+          restore-keys: debug-windows-downloads-
+      - name: Restore saved work
+        if: ${{ !inputs.fresh }}
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            .gradle
+            build
+            */build
+          key: debug-windows-work-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: debug-windows-work-
       - name: Cap Gradle memory for hosted runners
         shell: bash
         run: |
-          mkdir -p "${HOME}/.gradle"
+          home="$(cygpath -u "$GRADLE_USER_HOME")"
+          mkdir -p "$home"
           {
             echo 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8'
             echo 'kotlin.daemon.jvmargs=-Xmx6g'
-          } >> "${HOME}/.gradle/gradle.properties"
+            echo 'kotlin.internal.incremental.enableUnsafeOptimizationsForMultiplatform=true'
+          } >> "$home/gradle.properties"
       - name: Configure runtime properties
         shell: bash
         run: |
@@ -215,6 +248,28 @@ jobs:
           path: composeApp/build/compose/release-msis/Nuvio-Z-Debug-Windows-x64-${{ needs.metadata.outputs.version }}.msi
           if-no-files-found: error
           retention-days: 7
+      # The Kotlin daemon outlives Gradle and keeps files open. The packed app is rebuilt every time.
+      - name: Tidy up before saving
+        shell: pwsh
+        run: |
+          Get-Process java -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue .gradle\configuration-cache, "$env:GRADLE_USER_HOME\caches\build-cache-1", composeApp\build\compose\binaries, composeApp\build\compose\release-msis
+          exit 0
+      - name: Save work for the next run
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            .gradle
+            build
+            */build
+          key: debug-windows-work-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Remove older saved work
+        continue-on-error: true
+        shell: bash
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key debug-windows-work- --sort created_at --order desc --json id --jq '.[1:][].id' |
+            while read -r id; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY"; done
 
   # A friend's Mac, behind a private repository: minutes, where GitHub often has no Mac at all. When it is off or the build
   # fails there, the job below builds on GitHub's Mac as before. Never attach that Mac to this public repository.
