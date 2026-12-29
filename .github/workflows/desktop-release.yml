@@ -210,7 +210,8 @@ jobs:
         include:
           - runner: macos-15
             arch: arm64
-          - runner: macos-15-intel
+          # Not macos-15-intel: GitHub refused it 10 times out of 10 on 2026-12-28 while this one always had a machine.
+          - runner: macos-26-intel
             arch: x86_64
     env:
       MACOS_NOTARIZATION_ENABLED: ${{ inputs.macos_signing == 'notarized' }}
