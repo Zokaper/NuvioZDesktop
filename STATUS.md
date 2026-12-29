@@ -2,7 +2,7 @@ Last updated: 2026-12-29
 
 ## The right title, or none; TorBox's status (2026-12-29, after Debug 149)
 
-From mobile by cherry-pick, see its `STATUS.md`. Debug 150 was prepared but never published (GitHub had no Mac), so 151 brings both. Only here:
+From mobile by cherry-pick, see its `STATUS.md`. Debug 150 was prepared but never published (GitHub had no Mac), so **Debug 151** (published 2026-12-29) brings both. Only here:
 
 - The error page over the video is `controls.html`: `playbackErrorStatus` has the TorBox line, the link sends `problemStatus`. The line keeps its height
   while TorBox is asked, so the buttons stay put. Checked in headless Edge: no page errors, the link sends its event.
