@@ -36,6 +36,7 @@ internal object DesktopProblemReports {
             }
             before?.uncaughtException(thread, error)
         }
+        ReportPlatform.picture = WindowPicture::of
         ProblemReports.start(
             directory = appData.resolve("report").path,
             device = listOf("os.name", "os.version", "os.arch").joinToString(" ") { System.getProperty(it).orEmpty() },

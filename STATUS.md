@@ -1,5 +1,13 @@
 Last updated: 2026-12-29
 
+## Report a problem (2026-12-29, on `claude/report-a-problem`, not merged)
+
+From mobile by cherry-pick, see its `STATUS.md`. Only here, in `DesktopProblemReports.kt`:
+- Ctrl+Shift+B: an AWT key listener for the app, and `controls.js` for the player page, which AWT never hears. Both open the same form.
+- The form is an owned, see-through window over the app's content, because Compose cannot draw over the video.
+- An error on a background thread does not end the app, so a noted crash is forgotten after 10 seconds of still running.
+  Java's own `hs_err_pid` files tell of crashes in native code.
+
 ## The right title, or none; TorBox's status (2026-12-29, after Debug 149)
 
 From mobile by cherry-pick, see its `STATUS.md`. Debug 150 was prepared but never published (GitHub had no Mac), so **Debug 151** (published 2026-12-29) brings both. Only here:
