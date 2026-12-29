@@ -26,3 +26,5 @@ internal actual fun startAudioSyncThread(name: String, body: () -> Unit) {
 internal actual fun audioSyncIso3Language(value: String, code: String): String? =
     runCatching { Locale.forLanguageTag(code).isO3Language }.getOrNull()?.takeIf { it.isNotEmpty() }
         ?: code.takeIf { it.length == 3 }
+
+internal actual fun audioSyncSleep(milliseconds: Long) = Thread.sleep(milliseconds)

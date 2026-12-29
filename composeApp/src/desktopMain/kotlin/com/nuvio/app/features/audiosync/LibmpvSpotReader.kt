@@ -35,6 +35,9 @@ internal object LibmpvSpotReader : AudioSyncSpotReader {
     private const val READAHEAD_MS = 2_000L
     private const val MAX_SEEK_MISS_MS = 30_000L
     private const val MIN_SPEED_RATIO = 3.0
+
+    /** Fewer full spots than this never match, so a file too big for them is left alone. */
+    private const val MIN_USEFUL_SPOTS = 3
     private const val WAIT_SECONDS = 0.1
 
     private const val EVENT_SHUTDOWN = 1
@@ -73,6 +76,7 @@ internal object LibmpvSpotReader : AudioSyncSpotReader {
         var sampled = 0
         var failure: String? = null
         var bytesPerMs = 0.0
+        var tooBig = false
         for ((index, spotStartMs) in request.spotsMs.withIndex()) {
             if (sink.isCancelled() || bytes >= request.maxBytes) break
             val share = max(0L, request.targetBytes - bytes) / (request.spotsMs.size - index)
@@ -84,6 +88,10 @@ internal object LibmpvSpotReader : AudioSyncSpotReader {
                 val spot = readSpot(library, request, spotStartMs, pcm, sink) { rate ->
                     bytesPerMs = rate
                     if (rate <= 0.0) return@readSpot request.spotMs
+                    if (rate * (request.spotMs + READAHEAD_MS) * MIN_USEFUL_SPOTS > request.maxBytes + bytes && sampled == 0) {
+                        tooBig = true
+                        return@readSpot 0L
+                    }
                     val budgetMs = ((min(share, request.maxBytes - bytes) / rate).toLong() - READAHEAD_MS)
                     when {
                         budgetMs >= request.spotMs -> request.spotMs
@@ -94,6 +102,10 @@ internal object LibmpvSpotReader : AudioSyncSpotReader {
                 }
                 if (spot.failure != null) {
                     failure = spot.failure
+                    break
+                }
+                if (tooBig) {
+                    failure = "too much data for this film's bitrate"
                     break
                 }
                 if (spot.decodedMs <= 0L) continue
