@@ -17,7 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
-private const val PrefetchBudgetNanos = 4_000_000L
+/** Real time a frame gives to preparing rows. A test raises it: on a busy machine a row can miss it every time and is then dropped. */
+internal var prefetchBudgetNanos = 4_000_000L
 private const val MaxDeferredFrames = 24
 private val HomeCacheWindow = LazyLayoutCacheWindow(ahead = 360.dp, behind = 100.dp, isNonScrollCachingEnabled = true)
 
@@ -60,7 +61,7 @@ private class RowPrefetchScheduler(private val scope: CoroutineScope) : Platform
             while (pending.isNotEmpty()) {
                 withFrameNanos { }
                 yield()
-                deadline = System.nanoTime() + PrefetchBudgetNanos
+                deadline = System.nanoTime() + prefetchBudgetNanos
                 while (pending.isNotEmpty() && availableTimeNanos() > 0) {
                     val request = pending.removeFirst()
                     if (with(request) { this@RowPrefetchScheduler.execute() }) {

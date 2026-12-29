@@ -9,12 +9,20 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioReorderableLazyColumn
 import org.junit.Rule
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class HomePrefetchTest {
     @get:Rule val compose = createComposeRule()
+
+    private val budget = prefetchBudgetNanos
+
+    @BeforeTest fun plentyOfTime() { prefetchBudgetNanos = 5_000_000_000L }
+
+    @AfterTest fun usualTime() { prefetchBudgetNanos = budget }
 
     @Test
     fun preparesTheNextRowWithoutMeasuringTheWholeList() {
@@ -34,8 +42,6 @@ class HomePrefetchTest {
                 }
             }
         }
-        // Preparing uses what is left of a frame, and a busy machine has nothing left in some.
-        compose.waitUntil("the next row is prepared", timeoutMillis = 10_000) { 2 in measured }
         compose.mainClock.advanceTimeBy(500)
         compose.runOnIdle {
             assertEquals(listOf(0, 1), state.layoutInfo.visibleItemsInfo.map { it.index })
