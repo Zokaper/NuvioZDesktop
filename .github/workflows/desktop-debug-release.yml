@@ -216,9 +216,50 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # A friend's Mac, behind a private repository: minutes, where GitHub often has no Mac at all. When it is off or the build
+  # fails there, the job below builds on GitHub's Mac as before. Never attach that Mac to this public repository.
+  macos_private:
+    name: macOS arm64 debug package on the private Mac
+    needs: metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    outputs:
+      built: ${{ steps.check.outputs.built }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+      - name: Build on the private Mac
+        id: build
+        env:
+          GH_TOKEN: ${{ secrets.MAC_BUILDS_TOKEN }}
+          PROPERTIES: ${{ secrets.NUVIO_DESKTOP_LOCAL_PROPERTIES_BASE64 }}
+          PROPERTIES_SECRET: NUVIO_DESKTOP_LOCAL_PROPERTIES_BASE64
+          TMDB_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: bash scripts/build-on-private-mac.sh desktop-debug.yml desktop "$GITHUB_SHA" private-mac
+      - name: Check the result
+        id: check
+        env:
+          BUILT: ${{ steps.build.outputs.built }}
+          EXPECTED: Nuvio-Z-Debug-macOS-arm64-${{ needs.metadata.outputs.version }}.dmg
+        run: |
+          if [[ "$BUILT" == true && ! -s "private-mac/$EXPECTED" ]]; then
+            echo "::warning::The private Mac returned something other than $EXPECTED. Using GitHub's Mac."
+            BUILT=false
+          fi
+          echo "built=${BUILT:-false}" >> "$GITHUB_OUTPUT"
+      - name: Hand over
+        if: steps.check.outputs.built == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-debug-macos-arm64
+          path: private-mac/*
+          if-no-files-found: error
+          retention-days: 7
+
   macos:
     name: macOS arm64 debug package
-    needs: metadata
+    needs: [metadata, macos_private]
+    if: ${{ !cancelled() && needs.metadata.result == 'success' && needs.macos_private.outputs.built != 'true' }}
     runs-on: macos-15
     env:
       LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_DESKTOP_LOCAL_PROPERTIES_BASE64 }}
@@ -405,7 +446,8 @@ jobs:
 
   publish:
     name: Publish desktop debug prerelease
-    needs: [metadata, windows, macos]
+    needs: [metadata, windows, macos_private, macos]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (needs.macos_private.outputs.built == 'true' || needs.macos.result == 'success') }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
