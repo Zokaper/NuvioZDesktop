@@ -1,4 +1,14 @@
-Last updated: 2026-12-28
+Last updated: 2026-12-29
+
+## The right title, or none; TorBox's status (2026-12-29, after Debug 149)
+
+From mobile by cherry-pick, see its `STATUS.md`. Debug 150 was prepared but never published (GitHub had no Mac), so 151 brings both. Only here:
+
+- The error page over the video is `controls.html`: `playbackErrorStatus` has the TorBox line, the link sends `problemStatus`. The line keeps its height
+  while TorBox is asked, so the buttons stay put. Checked in headless Edge: no page errors, the link sends its event.
+- The notice-clip fixes ("Failed to download" is not the film) had never come over. They are in now.
+- `HomePrefetchTest` failed in CI and here: a row gets 4 ms of real time per frame and is dropped after 24 frames, which a loaded machine misses. The test
+  raises the budget now. The app is unchanged: there a dropped row is built when it scrolls into view. Worth a look the next time Home's scrolling is.
 
 ## The five faults noted earlier (2026-12-28, Debug 149)
 
