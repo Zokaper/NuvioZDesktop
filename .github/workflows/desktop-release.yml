@@ -208,7 +208,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          # Not macos-15: in the last days of December 2026 GitHub had a machine for it 6 times out of 20, for this one 10 out of 12.
+          - runner: macos-26
             arch: arm64
           # Not macos-15-intel: GitHub refused it 10 times out of 10 on 2026-12-28 while this one always had a machine.
           - runner: macos-26-intel
