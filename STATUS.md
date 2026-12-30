@@ -1,5 +1,9 @@
 Last updated: 2026-12-29
 
+## Subtitles made for another cut are synced part by part (2026-12-30)
+
+`AutoSyncStepAligner` and `AddonSubtitlePick.kt`, the same as on mobile: see nuvio-z `STATUS.md` of the same date. No player-ui change. Not tried in the app yet.
+
 ## The player says what subtitle sync is doing (2026-12-29)
 
 Debug 141 / 156. Works in both apps, almost all of it in Z files:
