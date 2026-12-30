@@ -1,8 +1,12 @@
 Last updated: 2026-12-29
 
-## Subtitles made for another cut are synced part by part (2026-12-30)
+## Subtitle sync in this release (2026-12-30)
 
-`AutoSyncStepAligner` and `AddonSubtitlePick.kt`, the same as on mobile: see nuvio-z `STATUS.md` of the same date. No player-ui change. Not tried in the app yet.
+- **Part-by-part sync is out of this release** (maintainer's decision). It was in Debug 142 / 157 only. It lines a subtitle up with the video's own ones, and on the reported episode (The Mentalist S3E5)
+  those are themselves 1 s early at the start and 9 s near the end, so it said "synced" on wrong timing. `AutoSyncStepAligner` stays on nuvio-z `claude/upstream-sync-2026-12` for after the release;
+  first the app has to check a video's own subtitles against the voices.
+- **Kept:** the add-on subtitle pick (`AddonSubtitlePick.kt`). See nuvio-z `STATUS.md` of the same date.
+- **What's New:** "Automatic subtitle sync" is no longer a page of the tour nor in the summary, only a line under the features. The syncing itself is unchanged and still on by default.
 
 ## The player says what subtitle sync is doing (2026-12-29)
 
