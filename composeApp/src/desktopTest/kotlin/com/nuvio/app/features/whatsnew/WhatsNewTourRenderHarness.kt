@@ -15,6 +15,7 @@ import com.nuvio.app.core.ui.AppTheme
 import com.nuvio.app.core.ui.NuvioTheme
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
+import org.junit.Assume.assumeTrue
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -31,8 +32,9 @@ import kotlin.test.fail
  */
 class WhatsNewTourRenderHarness {
     private val outputDir = File("build/whatsnew-tour-render", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")))
-    private val event = ChangelogCatalog.parse(File("src/commonMain/composeResources/files/changelog.json").readText())
-        .first { event -> event.entries.any { it.tour != null } }
+    private val withTour = ChangelogCatalog.parse(File("src/commonMain/composeResources/files/changelog.json").readText())
+        .firstOrNull { event -> event.entries.any { it.tour != null } }
+    private val event get() = checkNotNull(withTour)
 
     /** The moments worth a look, in ms on the scene's own clock. */
     private val moments = mapOf(
@@ -45,6 +47,8 @@ class WhatsNewTourRenderHarness {
 
     @Test
     fun renderTheTour() {
+        // A release may have only the plain list: then there is nothing to draw.
+        assumeTrue("No tour in changelog.json", withTour != null)
         outputDir.mkdirs()
         val failures = mutableListOf<String>()
         render("window-1600x1000", 1600, 1000, 1f, ChangelogPlatform.DESKTOP, failures)
