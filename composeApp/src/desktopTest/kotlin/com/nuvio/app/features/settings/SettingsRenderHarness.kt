@@ -43,7 +43,8 @@ class SettingsRenderHarness {
                         image.encodeToData(EncodedImageFormat.PNG)!!.use { File(out, "${width}x$height-${page.name}.png").writeBytes(it.bytes) }
                     }
                 } finally {
-                    scene.close()
+                    // Taking a whole scene down now and then fails inside Compose ("LayoutNode not found in RectList"). The picture is made by then.
+                    runCatching { scene.close() }
                 }
             }.onFailure {
                 it.printStackTrace()
