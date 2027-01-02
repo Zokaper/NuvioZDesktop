@@ -18,7 +18,7 @@ import kotlin.test.assertEquals
  * `composeApp/build/source-pick/`. Run it before and after a change to the picker and compare `answers.txt`.
  *
  * ```
- * ./gradlew :composeApp:testAndroidHostTest --rerun --tests "*SourcePickHarness"
+ * ./gradlew :composeApp:desktopTest --rerun --tests "*SourcePickHarness"
  * ```
  */
 class SourcePickHarness {
