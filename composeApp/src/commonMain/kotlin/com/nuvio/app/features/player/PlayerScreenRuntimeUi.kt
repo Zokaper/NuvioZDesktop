@@ -3411,7 +3411,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             isMeasuringConnection = false,
             onRetestConnection = null,
             onOptionSelected = { option ->
-                when (val result = PlaybackSourceSelector.selectWithLowerRows(option, options, selectionContext)) {
+                when (val result = PlaybackSourceSelector.selectWithLowerRows(option, options, selectionContext, limit = 1)) {
                     is PlaybackSelectionResult.Play -> {
                         episodeQualitySheetEpisode = null
                         controlsVisible = true

@@ -80,8 +80,11 @@ object ReleaseTags {
         if (text.isEmpty() || token.isEmpty()) return false
         // A plain search: this runs thousands of times per source list, and a pattern compiled each time was
         // about a third of the work of reading one.
-        val body = text.lowercase()
-        val wanted = token.lowercase()
+        return hasLowercaseToken(text.lowercase(), token.lowercase())
+    }
+
+    /** [hasReleaseToken] for a text and a token that are lowercase already. */
+    internal fun hasLowercaseToken(body: String, wanted: String): Boolean {
         var at = body.indexOf(wanted)
         while (at >= 0) {
             if (!body.getOrNull(at - 1).isTokenChar() && !body.getOrNull(at + wanted.length).isTokenChar()) return true
@@ -106,20 +109,21 @@ object ReleaseTags {
         val prose = text.lowercase()
 
         val hasDolbyVision = structuredValues.any(::isDolbyVisionValue) ||
-            DOLBY_VISION_REGEX.containsMatchIn(prose)
+            (prose.contains("dv") || prose.contains("dovi") || prose.contains("dolby")) && DOLBY_VISION_REGEX.containsMatchIn(prose)
         // The HDR *family*, not plain HDR10: this is what says the release is not SDR.
-        val hasHdrFamily = structuredValues.any(::isHdrValue) || HDR_FAMILY_REGEX.containsMatchIn(prose)
+        val hasHdrFamily = structuredValues.any(::isHdrValue) ||
+            (prose.contains("hdr") || prose.contains("hlg")) && HDR_FAMILY_REGEX.containsMatchIn(prose)
         // `hdr10+` and `hdr10plus` are substring checks by necessity - a trailing `+` is not a
         // word boundary, which is exactly how the old `\bhdr10\+?\b` came to match bare `hdr10`
         // and label every HDR10+ release as plain HDR10.
         val hasHdr10Plus = hasHdrFamily && (
             combined.contains("hdr10+") ||
                 combined.contains("hdr10plus") ||
-                hasReleaseToken(combined, "hdr10p")
+                hasLowercaseToken(combined, "hdr10p")
             )
         val hasHdr10 = hasHdrFamily && !hasHdr10Plus && combined.contains("hdr10")
-        val hasHlg = hasReleaseToken(combined, "hlg")
-        val hasSdr = hasReleaseToken(combined, "sdr")
+        val hasHlg = hasLowercaseToken(combined, "hlg")
+        val hasSdr = hasLowercaseToken(combined, "sdr")
 
         return buildSet {
             if (hasDolbyVision) add(ReleaseDynamicRange.DOLBY_VISION)
@@ -162,11 +166,11 @@ object ReleaseTags {
         val combined = (structuredValues + text).joinToString(" ").lowercase()
         if (combined.isBlank()) return emptySet()
         return buildSet {
-            if (hasReleaseToken(combined, "atmos")) add(ReleaseAudioCodec.ATMOS)
+            if (hasLowercaseToken(combined, "atmos")) add(ReleaseAudioCodec.ATMOS)
             if (combined.contains("dd+") || combined.contains("ddp") || combined.contains("dolby digital plus")) {
                 add(ReleaseAudioCodec.DD_PLUS)
             }
-            if (hasReleaseToken(combined, "dd") || combined.contains("ac3") || combined.contains("dolby digital")) {
+            if (hasLowercaseToken(combined, "dd") || combined.contains("ac3") || combined.contains("dolby digital")) {
                 add(ReleaseAudioCodec.DD)
             }
             if (combined.contains("dts:x") || combined.contains("dtsx")) add(ReleaseAudioCodec.DTS_X)
@@ -179,13 +183,13 @@ object ReleaseTags {
                 add(ReleaseAudioCodec.DTS_HD)
             }
             if (combined.contains("dts-es") || combined.contains("dtses")) add(ReleaseAudioCodec.DTS_ES)
-            if (hasReleaseToken(combined, "dts")) add(ReleaseAudioCodec.DTS)
+            if (hasLowercaseToken(combined, "dts")) add(ReleaseAudioCodec.DTS)
             if (combined.contains("truehd") || combined.contains("true hd") || combined.contains("true-hd")) {
                 add(ReleaseAudioCodec.TRUEHD)
             }
-            if (hasReleaseToken(combined, "opus")) add(ReleaseAudioCodec.OPUS)
-            if (hasReleaseToken(combined, "flac")) add(ReleaseAudioCodec.FLAC)
-            if (hasReleaseToken(combined, "aac")) add(ReleaseAudioCodec.AAC)
+            if (hasLowercaseToken(combined, "opus")) add(ReleaseAudioCodec.OPUS)
+            if (hasLowercaseToken(combined, "flac")) add(ReleaseAudioCodec.FLAC)
+            if (hasLowercaseToken(combined, "aac")) add(ReleaseAudioCodec.AAC)
         }
     }
 
@@ -196,7 +200,7 @@ object ReleaseTags {
         return buildSet {
             if (hasChannelToken(combined, "7.1")) add(ReleaseAudioChannel.CH_7_1)
             if (hasChannelToken(combined, "6.1")) add(ReleaseAudioChannel.CH_6_1)
-            if (hasChannelToken(combined, "5.1") || hasReleaseToken(combined, "6ch")) {
+            if (hasChannelToken(combined, "5.1") || hasLowercaseToken(combined, "6ch")) {
                 add(ReleaseAudioChannel.CH_5_1)
             }
             if (hasChannelToken(combined, "2.0")) add(ReleaseAudioChannel.CH_2_0)
@@ -251,7 +255,7 @@ object ReleaseTags {
         if (text.isBlank()) return null
         val lower = text.lowercase()
         return QUALITY_TOKEN_RULES.firstOrNull { rule ->
-            if (rule.tokenBounded) hasReleaseToken(lower, rule.token) else rule.token in lower
+            if (rule.tokenBounded) hasLowercaseToken(lower, rule.token) else rule.token in lower
         }?.token?.uppercase()
     }
 
@@ -282,10 +286,10 @@ object ReleaseTags {
     fun isAiUpscaled(text: String): Boolean {
         if (text.isBlank()) return false
         val lower = text.lowercase()
-        if (AI_UPSCALE_PATTERN.containsMatchIn(lower)) return true
-        if (hasReleaseToken(lower, "topaz")) return true
-        if (hasReleaseToken(lower, "upscale") || hasReleaseToken(lower, "upscaled")) return true
-        if (hasReleaseToken(lower, "ai") && !lower.contains("artificial intelligence")) return true
+        if (lower.contains("ai") && AI_UPSCALE_PATTERN.containsMatchIn(lower)) return true
+        if (hasLowercaseToken(lower, "topaz")) return true
+        if (hasLowercaseToken(lower, "upscale") || hasLowercaseToken(lower, "upscaled")) return true
+        if (hasLowercaseToken(lower, "ai") && !lower.contains("artificial intelligence")) return true
         return false
     }
 
@@ -297,8 +301,16 @@ object ReleaseTags {
      * which is most of the WEB-DLs in any catalogue. Digits still bound it, so the `5.1` inside
      * `x265.1` is not read as surround.
      */
-    private fun hasChannelToken(text: String, token: String): Boolean =
-        Regex("(^|[^0-9])${Regex.escape(token)}([^0-9]|\$)").containsMatchIn(text)
+    private fun hasChannelToken(text: String, token: String): Boolean {
+        var at = text.indexOf(token)
+        while (at >= 0) {
+            if (!text.getOrNull(at - 1).isDigitChar() && !text.getOrNull(at + token.length).isDigitChar()) return true
+            at = text.indexOf(token, at + 1)
+        }
+        return false
+    }
+
+    private fun Char?.isDigitChar(): Boolean = this != null && this in '0'..'9'
 
     private fun isDolbyVisionValue(value: String): Boolean {
         val normalized = value.lowercase().filter { it.isLetterOrDigit() }

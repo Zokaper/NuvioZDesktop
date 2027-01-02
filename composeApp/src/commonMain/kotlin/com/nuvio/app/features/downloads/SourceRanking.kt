@@ -87,6 +87,14 @@ object SourceRanking {
         return fittingSizes.getOrNull(fittingSizes.size / 2)
     }
 
+    /** What [comparator] compares, worked out once per source: a sort of 900 asks for each one some twenty times. */
+    class Scores(facts: SourceFacts, preferences: SourceRankingPreferences) {
+        val tier = resolutionTier(facts, preferences)
+        val language = languageScore(facts, preferences)
+        val subtitles = subtitleLanguageBonus(facts, preferences)
+        val media = mediaScore(facts, preferences)
+    }
+
     fun <T> comparator(
         preferences: SourceRankingPreferences,
         midRangeTarget: Long?,
@@ -94,15 +102,16 @@ object SourceRanking {
         isDirectOf: (T) -> Boolean,
         addonOrderOf: (T) -> Int,
         stableUrlOf: (T) -> String,
+        scoresOf: ((T) -> Scores)? = null,
     ): Comparator<T> {
         val qualityComparator = compareByDescending<T> {
-            resolutionTier(factsOf(it), preferences)
+            scoresOf?.invoke(it)?.tier ?: resolutionTier(factsOf(it), preferences)
         }.thenByDescending {
-            languageScore(factsOf(it), preferences)
+            scoresOf?.invoke(it)?.language ?: languageScore(factsOf(it), preferences)
         }.thenByDescending {
-            subtitleLanguageBonus(factsOf(it), preferences)
+            scoresOf?.invoke(it)?.subtitles ?: subtitleLanguageBonus(factsOf(it), preferences)
         }.thenByDescending {
-            mediaScore(factsOf(it), preferences)
+            scoresOf?.invoke(it)?.media ?: mediaScore(factsOf(it), preferences)
         }.thenByDescending {
             // Cached status settles quality ties; it must never cost a resolution tier.
             factsOf(it).isDebridReady == true

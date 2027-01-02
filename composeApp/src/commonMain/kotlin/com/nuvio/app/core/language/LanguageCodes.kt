@@ -423,8 +423,10 @@ fun releaseLanguageEvidenceIn(text: String?): ReleaseLanguageEvidence {
 
     // Subtitle words first, so the tokens they claim can be blanked out before the audio scan.
     val masked = lower.toCharArray()
+    val consumed = mutableSetOf<Int>()
     fun consume(word: ReleaseWord) {
         for (index in word.start until word.end) masked[index] = ' '
+        consumed += word.start
     }
     val subtitleCodes = mutableSetOf<String>()
     var multiSubtitles = false
@@ -457,16 +459,19 @@ fun releaseLanguageEvidenceIn(text: String?): ReleaseLanguageEvidence {
     }
 
     val audioText = masked.concatToString()
-    val audioCodes = mutableSetOf<String>()
-    ReleaseLanguageTokens.forEach { (token, code) ->
-        if (audioText.containsReleaseToken(token)) audioCodes += code
+    // A single word is there when it is one of the words: searching the text for each of 150 was most of this.
+    val audioWords = if (consumed.isEmpty()) wordSet else {
+        words.filter { it.start !in consumed }.mapTo(mutableSetOf()) { it.value }
     }
+    fun has(token: String) = if (' ' in token) audioText.containsReleaseToken(token) else token in audioWords
+    val audioCodes = mutableSetOf<String>()
+    ReleaseLanguageTokens.forEach { (token, code) -> if (has(token)) audioCodes += code }
     audioCodes += flagLanguagesIn(text)
 
     return ReleaseLanguageEvidence(
         audio = ReleaseLanguages(
             codes = audioCodes,
-            isMulti = MultiLanguageTokens.any { audioText.containsReleaseToken(it) },
+            isMulti = MultiLanguageTokens.any(::has),
         ),
         subtitles = ReleaseLanguages(codes = subtitleCodes, isMulti = multiSubtitles),
         isDubbed = DubbedWords.any { it in wordSet },
@@ -586,6 +591,8 @@ private fun Char?.isReleaseWordChar(): Boolean = this != null && this.isLetterOr
  */
 fun flagLanguagesIn(text: String?): Set<String> {
     val value = text ?: return emptySet()
+    // Every flag starts with this half of a pair.
+    if (FLAG_LEAD !in value) return emptySet()
     val letters = StringBuilder()
     val found = mutableSetOf<String>()
     var index = 0
@@ -605,6 +612,8 @@ fun flagLanguagesIn(text: String?): Set<String> {
     }
     return found
 }
+
+private const val FLAG_LEAD = '\uD83C'
 
 /** `Character.codePointAt` is JVM-only; this file must stay common and import-free. */
 private fun String.codePointAtCompat(index: Int): Int {

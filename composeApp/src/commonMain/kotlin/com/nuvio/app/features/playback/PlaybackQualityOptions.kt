@@ -155,7 +155,7 @@ object PlaybackQualityOptions {
         )
         // Everything found was a different title. No row is the honest answer; the route says so.
         if (offered.isEmpty()) return emptyList()
-        val allMeasured = offered.map { candidate ->
+        val allMeasured = offered.mapIndexed { place, candidate ->
             val bitrate = bitrateMbps(candidate, context)
             val claimed = candidate.facts.resolution
             val effective = effectiveResolution(claimed, bitrate)
@@ -181,6 +181,7 @@ object PlaybackQualityOptions {
                 // resolution the source says it is.
                 isPlausible = bitrate == null || bitrate <= bitrateCeilingMbps(claimed),
                 resolution = effective,
+                place = place,
             )
         }
         // The user's own ceiling, applied here so **Best available honours it too**. That card
@@ -556,6 +557,8 @@ object PlaybackQualityOptions {
          * One value, decided once, and every consumer reads it through [candidate].
          */
         val resolution: VideoResolution?,
+        /** Where it stood in the list: what tells two apart without comparing everything they say. */
+        val place: Int,
     ) {
         val credibleBitrateMbps: Double? get() = bitrateMbps?.takeIf { isPlausible }
     }
@@ -565,7 +568,7 @@ object PlaybackQualityOptions {
         entries: List<MeasuredCandidate>,
         context: PlaybackSelectionContext,
     ): List<PlaybackQualityOption> {
-        val ranked = entries.sortedWith(rankingFor(resolution, context))
+        val ranked = ranked(entries, resolution, context)
         // Banded on measured sources alone. A source that reported no size has no figure to be
         // banded by, and 0.0 is not that figure - treating it as one would mint a "Low" row
         // whose only occupant is a file nobody knows the size of, quoting a nominal bitrate for
@@ -620,7 +623,7 @@ object PlaybackQualityOptions {
             val bitrate = representative.credibleBitrateMbps
             // Everything in the bucket stays reachable: the option's own sources first, the
             // rest of the bucket behind them, so a dead pick still has fallbacks.
-            val ordered = own + ranked.filterNot { entry -> own.any { it === entry } }
+            val ordered = own + own.mapTo(HashSet(own.size * 2)) { it.place }.let { taken -> ranked.filterNot { it.place in taken } }
             PlaybackQualityOption(
                 id = "${resolution.height}_${variant.name.lowercase()}",
                 resolution = resolution,
@@ -662,21 +665,36 @@ object PlaybackQualityOptions {
         representativeBitrateMbps = null,
         isEstimateApproximate = false,
         representativeSizeBytes = null,
-        candidates = measured.sortedWith(rankingFor(topResolution, context))
+        candidates = ranked(measured, topResolution, context)
             .map(MeasuredCandidate::candidate),
     )
 
-    private fun rankingFor(
+    private class Ranked(val entry: MeasuredCandidate, preferences: SourceRankingPreferences) {
+        val facts = entry.candidate.facts
+        val scores = SourceRanking.Scores(facts, preferences)
+        val url = entry.candidate.stream.playableDirectUrl
+        val isTorrent = entry.candidate.stream.isTorrentStream
+    }
+
+    /** [entries], best first. */
+    private fun ranked(
+        entries: List<MeasuredCandidate>,
         resolution: VideoResolution?,
         context: PlaybackSelectionContext,
-    ): Comparator<MeasuredCandidate> {
-        val ranked: Comparator<MeasuredCandidate> = SourceRanking.comparator(
-            preferences = preferencesFor(resolution, context),
+    ): List<MeasuredCandidate> {
+        val preferences = preferencesFor(resolution, context)
+        return entries.map { Ranked(it, preferences) }.sortedWith(rankingFor(preferences, context)).map(Ranked::entry)
+    }
+
+    private fun rankingFor(preferences: SourceRankingPreferences, context: PlaybackSelectionContext): Comparator<Ranked> {
+        val ranked: Comparator<Ranked> = SourceRanking.comparator(
+            preferences = preferences,
             midRangeTarget = null,
-            factsOf = { entry: MeasuredCandidate -> entry.candidate.facts },
-            isDirectOf = { it.candidate.stream.playableDirectUrl != null },
-            addonOrderOf = { it.candidate.addonOrder },
-            stableUrlOf = { it.candidate.stream.playableDirectUrl.orEmpty() },
+            factsOf = { it.facts },
+            isDirectOf = { it.url != null },
+            addonOrderOf = { it.entry.candidate.addonOrder },
+            stableUrlOf = { it.url.orEmpty() },
+            scoresOf = { it.scores },
         )
         // Implausible sizes sort last within their own row. They stay reachable - a season
         // pack often still resolves to the right file - but they never lead.
@@ -698,14 +716,13 @@ object PlaybackQualityOptions {
         // comparator below, one key under resolution, which is what "ranked on, never excluded"
         // means. Promoting it here as well would make a right-language uncached source beat a
         // wrong-language cached one, which is a refusal wearing a preference's name.
-        val preferences = preferencesFor(resolution, context)
         val excludesByLanguage = context.languageStrictness == LanguageStrictness.REQUIRE &&
             !context.preferredAudioLanguage.isNullOrBlank()
-        return compareBy<MeasuredCandidate>(
-            { excludesByLanguage && !SourceRanking.isLanguageWatchable(it.candidate.facts, preferences) },
-            { !it.isPlausible },
-            { it.candidate.stream.isTorrentStream },
-            { it.candidate.facts.isDebridReady != true },
+        return compareBy<Ranked>(
+            { excludesByLanguage && it.scores.language <= SourceRanking.NAMES_OTHER_ONLY },
+            { !it.entry.isPlausible },
+            { it.isTorrent },
+            { it.facts.isDebridReady != true },
         ).then(ranked)
     }
 

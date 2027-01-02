@@ -100,6 +100,7 @@ import com.nuvio.app.features.playback.SourceLanguageInference
 import com.nuvio.app.features.playback.automaticEmbeddedSubtitleLanguage
 import com.nuvio.app.features.playback.StreamRouteSurface
 import com.nuvio.app.features.playback.StreamRouteSurfaceInputs
+import com.nuvio.app.features.playback.PLAYBACK_MAX_ATTEMPTS
 import com.nuvio.app.features.playback.playbackChain
 import com.nuvio.app.features.playback.playbackQualityOptionLabel
 import com.nuvio.app.features.playback.qualityLabel
@@ -1904,6 +1905,7 @@ internal fun StreamDestination(
                 options = playbackQualityOptions,
                 context = playbackSelectionContext,
                 unattended = unattended,
+                limit = PLAYBACK_MAX_ATTEMPTS,
             )
         ) {
             is PlaybackSelectionResult.Play -> {

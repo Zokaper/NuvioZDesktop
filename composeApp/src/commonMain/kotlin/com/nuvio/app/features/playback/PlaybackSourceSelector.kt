@@ -183,22 +183,34 @@ object PlaybackSourceSelector {
     fun select(
         option: PlaybackQualityOption,
         context: PlaybackSelectionContext,
-    ): PlaybackSelectionResult = select(option.candidates, context)
+        limit: Int = Int.MAX_VALUE,
+    ): PlaybackSelectionResult = select(option.candidates, context, limit)
 
     /**
      * Plays the best of [candidates] with no quality constraint.
      *
      * Used by Best available and by the sticky-pin path, which has already decided *which*
      * release it wants and only needs the safety gates applied.
+     *
+     * [limit]: how many sources the caller can try. The ones after that are not looked for.
      */
     fun select(
         candidates: List<PlaybackSourceCandidate>,
         context: PlaybackSelectionContext,
+        limit: Int = Int.MAX_VALUE,
     ): PlaybackSelectionResult {
-        val eligible = candidates
+        val allowed = candidates
             .filter { candidate -> isPlaybackProtocolEligible(candidate, context.allowTorrentSources) }
             .let { byLanguage(it, context) }
-            .let { byContentIdentity(it, context) }
+        if (limit < candidates.size) {
+            val first = allowed.asSequence()
+                .filter { !isUncachedDebrid(it) && isRightContent(it, context) }
+                .take(limit).map(PlaybackSourceCandidate::stream).toList()
+            if (first.isNotEmpty() && first.size == limit) {
+                return PlaybackSelectionResult.Play(stream = first.first(), fallbacks = first.drop(1))
+            }
+        }
+        val eligible = byContentIdentity(allowed, context)
         val playable = eligible.filterNot(::isUncachedDebrid)
         playable.firstOrNull()?.let { selected ->
             return PlaybackSelectionResult.Play(
@@ -225,18 +237,22 @@ object PlaybackSourceSelector {
      * [unattended]: nobody chose this row, the connection did (Instant, the next episode). A row with nothing cached
      * then gives way to the first lower one that is ready. It used to ask "Nothing is cached" with cached sources one
      * row down, and the next episode did not start at all (2026-12-25). Someone who tapped the row is still asked.
+     *
+     * [limit]: how many sources the caller can try. A list of 900 took the TV box two seconds to put in a chain of which
+     * three were used.
      */
     fun selectWithLowerRows(
         option: PlaybackQualityOption,
         options: List<PlaybackQualityOption>,
         context: PlaybackSelectionContext,
         unattended: Boolean = false,
+        limit: Int = Int.MAX_VALUE,
     ): PlaybackSelectionResult {
-        val result = select(option, context)
+        val result = select(option, context, limit)
         val position = options.indexOfFirst { it.id == option.id }
         if (unattended && result !is PlaybackSelectionResult.Play && position >= 0) {
-            val ready = options.drop(position + 1).firstOrNull { select(it, context) is PlaybackSelectionResult.Play }
-            return ready?.let { selectWithLowerRows(it, options, context) } ?: result
+            val ready = options.drop(position + 1).firstOrNull { select(it, context, limit) is PlaybackSelectionResult.Play }
+            return ready?.let { selectWithLowerRows(it, options, context, limit = limit) } ?: result
         }
         // Best available already holds the whole catalogue.
         if (result !is PlaybackSelectionResult.Play || position < 0) return result
@@ -244,7 +260,8 @@ object PlaybackSourceSelector {
         val chain = mutableListOf(result.stream)
         chain += result.fallbacks
         options.drop(position + 1).forEach { row ->
-            val lower = select(row, context) as? PlaybackSelectionResult.Play ?: return@forEach
+            if (chain.size >= limit) return@forEach
+            val lower = select(row, context, limit) as? PlaybackSelectionResult.Play ?: return@forEach
             (listOf(lower.stream) + lower.fallbacks).forEach { stream ->
                 if (chain.none { it === stream }) chain += stream
             }
@@ -313,17 +330,20 @@ object PlaybackSourceSelector {
         candidates: List<PlaybackSourceCandidate>,
         context: PlaybackSelectionContext,
     ): List<PlaybackSourceCandidate> {
-        val identity = context.identity ?: return candidates
-        val (right, wrong) = candidates.partition { candidate ->
-            ContentIdentityGuard.evaluate(
-                releaseName = candidate.facts.filename ?: candidate.stream.name,
-                requestedSeason = identity.season,
-                requestedEpisode = identity.episode,
-                requestedYear = identity.year,
-                requestedTitles = identity.titles,
-            ) == null
-        }
+        if (context.identity == null) return candidates
+        val (right, wrong) = candidates.partition { isRightContent(it, context) }
         return if (right.isEmpty()) candidates else right + wrong
+    }
+
+    private fun isRightContent(candidate: PlaybackSourceCandidate, context: PlaybackSelectionContext): Boolean {
+        val identity = context.identity ?: return true
+        return ContentIdentityGuard.evaluate(
+            releaseName = candidate.facts.filename ?: candidate.stream.name,
+            requestedSeason = identity.season,
+            requestedEpisode = identity.episode,
+            requestedYear = identity.year,
+            requestedTitles = identity.titles,
+        ) == null
     }
 
     /**
@@ -342,9 +362,10 @@ object PlaybackSourceSelector {
         context: PlaybackSelectionContext,
     ): List<PlaybackSourceCandidate> {
         val identity = context.identity ?: return candidates
+        // Only a real filename. An addon's display name ("Torrentio 1080p") is not a release title.
+        val releases = ReleaseTitleIdentity.read(candidates.map { it.facts.filename })
         val wrong = ReleaseTitleIdentity.wrongTitles(
-            // Only a real filename. An addon's display name ("Torrentio 1080p") is not a release title.
-            releaseNames = candidates.map { it.facts.filename },
+            releases = releases,
             titles = identity.titles,
             season = identity.season,
             episode = identity.episode,
@@ -361,17 +382,14 @@ object PlaybackSourceSelector {
             ) != null
         }
         val others = if (!isFilm) null else {
-            ReleaseTitleIdentity.otherFilms(candidates.map { it.facts.filename }, identity.titles, identity.year)
+            ReleaseTitleIdentity.otherFilms(releases, identity.titles, identity.year)
         }
-        val right = candidates.filterIndexed { index, _ ->
-            index !in wrong && index !in otherYear && index !in others?.certain.orEmpty()
-        }
-        val better = if (others == null) right else candidates.filterIndexed { index, candidate ->
-            index !in others.likely && right.any { it === candidate }
-        }
+        fun isRight(index: Int) = index !in wrong && index !in otherYear && index !in others?.certain.orEmpty()
+        val right = candidates.filterIndexed { index, _ -> isRight(index) }
+        val better = if (others == null) right else candidates.filterIndexed { index, _ -> index !in others.likely && isRight(index) }
         if (better.isNotEmpty()) return better
         if (right.isNotEmpty() || isFilm) return right
-        val certain = ReleaseTitleIdentity.wrongTitles(candidates.map { it.facts.filename }, identity.titles, null, null, null)
+        val certain = ReleaseTitleIdentity.wrongTitles(releases, identity.titles, null, null, null)
         return candidates.filterIndexed { index, _ -> index !in certain }
     }
 

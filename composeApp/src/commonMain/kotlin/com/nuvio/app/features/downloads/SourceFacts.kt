@@ -1,9 +1,9 @@
 package com.nuvio.app.features.downloads
 
 import com.nuvio.app.core.concurrent.RecentValues
+import com.nuvio.app.core.language.ReleaseLanguageEvidence
 import com.nuvio.app.core.language.normalizeLanguageCode
 import com.nuvio.app.core.language.releaseLanguageEvidenceIn
-import com.nuvio.app.core.language.releaseLanguagesIn
 import com.nuvio.app.core.media.ReleaseTags
 import com.nuvio.app.features.streams.AioParsedFile
 import com.nuvio.app.features.streams.StreamClientResolveParsed
@@ -226,20 +226,26 @@ object SourceFactsExtractor {
 
         // Language prose only: `plugin.quality` names no language, and `plugin.language` is a
         // tagged field read through `normalizeLanguageValues` below.
-        val languageEvidence = releaseLanguageEvidenceIn(
+        // The same few texts are asked about several times below.
+        val evidence = HashMap<String, ReleaseLanguageEvidence>()
+        fun languagesIn(text: String) = evidence.getOrPut(text) { releaseLanguageEvidenceIn(text) }
+        val languageEvidence = languagesIn(
             (filenames + listOfNotNull(stream.name, stream.description)).joinToString(" "),
         )
         val structuredLanguages = normalizeLanguages(nuvioParsed)
             .ifEmpty { normalizeLanguages(aio?.parsedFile) }
             .ifEmpty { normalizeLanguageValues(listOfNotNull(plugin?.language)) }
 
-        val filenameFacts = filenames.firstOrNull()?.let(::parseTextFacts)
+        val filenameFacts = filenames.firstOrNull()?.let { parseTextFacts(it, ::languagesIn) }
         val pluginFacts = parseTextFacts(
             listOfNotNull(plugin?.quality, plugin?.language).joinToString(" "),
+            ::languagesIn,
         ) ?: TextFacts()
-        val fallbackFacts = parseTextFacts(
+        val fallbackSays = parseTextFacts(
             listOfNotNull(stream.name, stream.description).joinToString(" "),
-        ) ?: TextFacts()
+            ::languagesIn,
+        )
+        val fallbackFacts = fallbackSays ?: TextFacts()
         val structuredResolutions = listOfNotNull(
             parseResolution(nuvioParsed?.resolution),
             parseResolution(aio?.parsedFile?.resolution),
@@ -273,7 +279,7 @@ object SourceFactsExtractor {
                 add(SourceFactProvenance.STREMIO_BEHAVIOR_HINT)
             }
             if (filenameFacts != null) add(SourceFactProvenance.FILENAME)
-            if (fallbackFacts.hasAnyFact) add(SourceFactProvenance.DISPLAY_FALLBACK)
+            if (fallbackSays != null) add(SourceFactProvenance.DISPLAY_FALLBACK)
             if (verifiedSizeBytes?.positive() != null) add(SourceFactProvenance.HTTP_VERIFIED)
         }
 
@@ -344,11 +350,11 @@ object SourceFactsExtractor {
             // that is *about languages* belongs in this expression.
             isMultiLanguage = aio?.parsedFile?.languages.orEmpty().size > 1 ||
                 nuvioParsed?.languages.orEmpty().size > 1 ||
-                filenames.any { releaseLanguagesIn(it).isMulti } ||
-                releaseLanguagesIn(
+                filenames.any { languagesIn(it).audio.isMulti } ||
+                languagesIn(
                     listOfNotNull(stream.name, stream.description, plugin?.language)
                         .joinToString(" "),
-                ).isMulti,
+                ).audio.isMulti,
             // Subtitles are the other half of "no English audio or subs". A release with the
             // wrong audio but the right subtitle track is not the same as one with neither,
             // and ranking them together threw away the watchable one.
@@ -408,15 +414,11 @@ object SourceFactsExtractor {
         val resolution: VideoResolution? = null,
         val sizeBytes: Long? = null,
         val codec: String? = null,
-        val dynamicRange: Set<String> = emptySet(),
-        val audioCodecs: Set<String> = emptySet(),
-        val audioChannels: Int? = null,
         val languages: Set<String> = emptySet(),
         val releaseQuality: String? = null,
     ) {
         val hasAnyFact: Boolean
             get() = resolution != null || sizeBytes != null || codec != null ||
-                dynamicRange.isNotEmpty() || audioCodecs.isNotEmpty() || audioChannels != null ||
                 languages.isNotEmpty() || releaseQuality != null
     }
 
@@ -430,6 +432,7 @@ object SourceFactsExtractor {
      * is far more expensive than matching one; hoisting them is the entire fix and changes no
      * behaviour, the patterns being byte-identical to the literals they replace.
      */
+    private val SIZE_UNITS = listOf("gb", "mb", "gib", "mib", "tb")
     private val SIZE_PATTERN =
         Regex("""(\d+(?:\.\d+)?)\s*(tb|gb|gib|mb|mib)\b""", RegexOption.IGNORE_CASE)
     private val RESOLUTION_4320_PATTERN = Regex("""\b(8k|4320p?)\b""")
@@ -440,10 +443,10 @@ object SourceFactsExtractor {
     private val RESOLUTION_480_PATTERN = Regex("""\b(480p?|sd)\b""")
     private val FILENAME_RELEASE_GROUP_PATTERN = Regex("""-([A-Za-z0-9][A-Za-z0-9._]{1,31})$""")
 
-    private fun parseTextFacts(value: String): TextFacts? {
+    private fun parseTextFacts(value: String, languagesIn: (String) -> ReleaseLanguageEvidence): TextFacts? {
         if (value.isBlank()) return null
         val lower = value.lowercase()
-        val sizeMatch = SIZE_PATTERN.find(value)
+        val sizeMatch = if (SIZE_UNITS.any { it in lower }) SIZE_PATTERN.find(value) else null
         val sizeBytes = sizeMatch?.let {
             val amount = it.groupValues[1].toDoubleOrNull() ?: return@let null
             val multiplier = when (it.groupValues[2].lowercase()) {
@@ -455,29 +458,27 @@ object SourceFactsExtractor {
             }
             (amount * multiplier).roundToLong().takeIf { bytes -> bytes > 0L }
         }
+        // Dynamic range and audio are read from the whole release text in [read]. Here they only say whether this text
+        // says anything at all, so they are looked at last, and only when nothing else did.
         // Three parse bugs died with the table this replaced, all of them silent: `\bhdr10\+?\b`
         // backtracked and labelled `hdr10+` as plain `HDR10`; `hdr10plus` matched nothing at all,
         // so an HDR10+ release read as SDR and ranked *below* a plain HDR one; and `dovi` was not
         // recognised. The badges the user could see had all three right the whole time.
-        val ranges = ReleaseTags.dynamicRanges(text = value).mapTo(mutableSetOf()) { it.name }
-        val audioCodecs = ReleaseTags.audioCodecs(text = value).mapTo(mutableSetOf()) { it.name }
-        val audioChannels = ReleaseTags.channelCount(ReleaseTags.audioChannels(text = value))
+        fun namesPictureOrSound() = ReleaseTags.dynamicRanges(text = value).isNotEmpty() ||
+            ReleaseTags.audioCodecs(text = value).isNotEmpty() || ReleaseTags.audioChannels(text = value).isNotEmpty()
         // The seven-language table this replaced knew en/ar/es/fr/de/ja/ko and nothing else, so
         // a Hindi, Italian or Russian release declared no language at all - and a preference
         // cannot reject what it cannot see. It also had no `MULTi` and no flag emoji, which
         // between them label most of what the big addons return.
-        val languages = releaseLanguagesIn(value).codes
+        val languages = languagesIn(value).audio.codes
         return TextFacts(
             resolution = parseResolution(value),
             sizeBytes = sizeBytes,
             codec = normalizeCodec(value),
-            dynamicRange = ranges,
-            audioCodecs = audioCodecs,
-            audioChannels = audioChannels,
             languages = languages,
             // Token-bounded, because a substring scan called every WEB-DL of *Camelot* a cam rip.
             releaseQuality = ReleaseTags.releaseQuality(lower),
-        ).takeIf(TextFacts::hasAnyFact)
+        ).takeIf { it.hasAnyFact || namesPictureOrSound() }
     }
 
     /**
@@ -501,15 +502,18 @@ object SourceFactsExtractor {
     /** Sixteen hours. Above this the value cannot be seconds. */
     private const val MAX_CREDIBLE_DURATION_SECONDS = 57_600L
 
+    /** Asked before a pattern: on Android every pattern match is a call into native code. */
+    private fun String.hasAny(vararg parts: String): Boolean = parts.any { it in this }
+
     private fun parseResolution(value: String?): VideoResolution? {
         val lower = value?.lowercase() ?: return null
         return when {
-            RESOLUTION_4320_PATTERN.containsMatchIn(lower) -> VideoResolution.UHD_4320
-            RESOLUTION_2160_PATTERN.containsMatchIn(lower) -> VideoResolution.UHD_2160
-            RESOLUTION_1440_PATTERN.containsMatchIn(lower) -> VideoResolution.QHD_1440
-            RESOLUTION_1080_PATTERN.containsMatchIn(lower) -> VideoResolution.FULL_HD_1080
-            RESOLUTION_720_PATTERN.containsMatchIn(lower) -> VideoResolution.HD_720
-            RESOLUTION_480_PATTERN.containsMatchIn(lower) -> VideoResolution.SD
+            lower.hasAny("8k", "4320") && RESOLUTION_4320_PATTERN.containsMatchIn(lower) -> VideoResolution.UHD_4320
+            lower.hasAny("4k", "2160", "uhd") && RESOLUTION_2160_PATTERN.containsMatchIn(lower) -> VideoResolution.UHD_2160
+            lower.hasAny("1440") && RESOLUTION_1440_PATTERN.containsMatchIn(lower) -> VideoResolution.QHD_1440
+            lower.hasAny("1080", "fullhd", "fhd") && RESOLUTION_1080_PATTERN.containsMatchIn(lower) -> VideoResolution.FULL_HD_1080
+            lower.hasAny("720", "hd") && RESOLUTION_720_PATTERN.containsMatchIn(lower) -> VideoResolution.HD_720
+            lower.hasAny("480", "sd") && RESOLUTION_480_PATTERN.containsMatchIn(lower) -> VideoResolution.SD
             else -> null
         }
     }

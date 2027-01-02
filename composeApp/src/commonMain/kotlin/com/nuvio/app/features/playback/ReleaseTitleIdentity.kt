@@ -31,10 +31,26 @@ object ReleaseTitleIdentity {
         season: Int?,
         episode: Int?,
         episodeTitle: String?,
+    ): Set<Int> = wrongTitles(read(releaseNames), titles, season, episode, episodeTitle)
+
+    /** Release names, read once for everything that is asked about them. */
+    class Names internal constructor(internal val names: List<String?>) {
+        internal val parsed: List<Release?> = names.map { it?.let(::parse) }
+    }
+
+    fun read(releaseNames: List<String?>): Names = Names(releaseNames)
+
+    /** [wrongTitles] for names that were [read] already. */
+    fun wrongTitles(
+        releases: Names,
+        titles: List<String>,
+        season: Int?,
+        episode: Int?,
+        episodeTitle: String?,
     ): Set<Int> {
         val wanted = titles.map(::words).filter { it.isNotEmpty() }.distinct()
         if (wanted.isEmpty()) return emptySet()
-        val parsed = releaseNames.map { it?.let(::parse) }
+        val parsed = releases.parsed
         val wrong = mutableSetOf<Int>()
 
         parsed.forEachIndexed { index, release ->
@@ -84,10 +100,15 @@ object ReleaseTitleIdentity {
      * Professional" for "Leon". Without the film's year in it, it plays only when nothing better was found, and not at all
      * when what it adds is a sequel's number.
      */
-    fun otherFilms(releaseNames: List<String?>, titles: List<String>, year: Int?): OtherFilms {
+    fun otherFilms(releaseNames: List<String?>, titles: List<String>, year: Int?): OtherFilms =
+        otherFilms(read(releaseNames), titles, year)
+
+    /** [otherFilms] for names that were [read] already. */
+    fun otherFilms(releases: Names, titles: List<String>, year: Int?): OtherFilms {
+        val releaseNames = releases.names
         val wanted = titles.map(::titleWords).filter { it.isNotEmpty() }.distinct()
         if (wanted.isEmpty()) return OtherFilms(emptySet(), emptySet())
-        val found = releaseNames.map { name -> name?.let { titleWords(parse(it).title) }.orEmpty() }
+        val found = releases.parsed.map { release -> release?.let { titleWords(it.title) }.orEmpty() }
         val others = found.indices.filter { index -> found[index].isNotEmpty() && wanted.all { isSibling(found[index], it) } }
         val longer = found.indices.filter { index ->
             found[index].isNotEmpty() && wanted.any { hasAll(found[index], it) } && wanted.all { adds(found[index], it) }
@@ -139,7 +160,7 @@ object ReleaseTitleIdentity {
         .map { NUMBERS[it] ?: it }
         .filter { word -> word !in COUNTING_WORDS && (word.all(Char::isDigit) || word.length >= 3 && word !in SMALL_WORDS) }
 
-    private class Release(val title: List<String>, val all: List<String>, val episodeName: List<String>?)
+    internal class Release(val title: List<String>, val all: List<String>, val episodeName: List<String>?)
 
     private fun isSearchAccident(release: Release, wanted: List<String>): Boolean {
         if (release.title.isEmpty()) return false
