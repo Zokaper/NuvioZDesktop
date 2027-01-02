@@ -389,8 +389,9 @@ object NetworkStrengthProbe {
     suspend fun probe(inputs: Inputs): Double? {
         // Wait rather than refuse, then re-plan: whatever the first probe recorded may have made
         // this one unnecessary, and `plan` is the only thing that gets to decide that.
-        if (_isProbing.value) _isProbing.first { !it }
-        val plan = plan(inputs) ?: return null
+        val waited = _isProbing.value
+        if (waited) _isProbing.first { !it }
+        val plan = plan(if (waited) withCurrentAges(inputs) else inputs) ?: return null
         if (_isProbing.value) return null
         _isProbing.value = true
         try {
@@ -463,6 +464,15 @@ object NetworkStrengthProbe {
             _isProbing.value = false
         }
     }
+
+    /**
+     * [inputs] with what is known now. They were gathered before the wait, so the re-plan never saw what the first
+     * probe had recorded, and every first film was measured twice: 15 MB more, beside the work of picking a source.
+     */
+    internal fun withCurrentAges(inputs: Inputs): Inputs = inputs.copy(
+        sourceEstimateAgeMs = inputs.providerId?.let { NetworkQualityRepository.estimateAgeMs(it) },
+        lineEstimateAgeMs = NetworkQualityRepository.estimateAgeMs(null),
+    )
 
     internal fun resetForTest() {
         _isProbing.value = false

@@ -18,6 +18,18 @@ class NetworkStrengthProbeTest {
     }
 
     @Test
+    fun aProbeThatWaitedForAnotherDoesNotMeasureTheSameLineAgain() {
+        NetworkQualityRepository.resetForTest()
+        val gatheredBeforeTheWait = inputs(lineEstimateAgeMs = null)
+        NetworkQualityRepository.recordProbeResult(54.0)
+        assertNotNull(NetworkStrengthProbe.plan(gatheredBeforeTheWait))
+        assertNull(NetworkStrengthProbe.plan(NetworkStrengthProbe.withCurrentAges(gatheredBeforeTheWait)))
+        // Someone who asked for a new test still gets one.
+        assertNotNull(NetworkStrengthProbe.plan(NetworkStrengthProbe.withCurrentAges(gatheredBeforeTheWait.copy(force = true))))
+        NetworkQualityRepository.resetForTest()
+    }
+
+    @Test
     fun anOfflineConnectionIsNeverProbed() {
         assertNull(NetworkStrengthProbe.plan(inputs(isOffline = true)))
     }
