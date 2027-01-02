@@ -8,6 +8,7 @@ import com.nuvio.app.core.ui.desktopUiScaleForWindow
 import com.nuvio.app.promo.VirtualClockDispatcher
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
+import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.fail
 
@@ -17,8 +18,18 @@ import kotlin.test.fail
  * one draws; the pictures are for reading. No network here, so artwork is missing.
  */
 class SettingsRenderHarness {
+    /**
+     * On the window's thread, as in the app. On the test's own thread Compose lost track of its layout now and then
+     * ("LayoutNode not found in RectList", 2 of 29 runs, another page each time); on this one in none of 29.
+     */
     @Test
     fun renderEveryPage() {
+        var problem: Throwable? = null
+        SwingUtilities.invokeAndWait { problem = runCatching { render() }.exceptionOrNull() }
+        problem?.let { throw it }
+    }
+
+    private fun render() {
         val out = File("build/settings-render").also { it.mkdirs() }
         val failures = mutableListOf<String>()
         // Tall, so that a page is seen whole instead of its first screen.
@@ -43,8 +54,7 @@ class SettingsRenderHarness {
                         image.encodeToData(EncodedImageFormat.PNG)!!.use { File(out, "${width}x$height-${page.name}.png").writeBytes(it.bytes) }
                     }
                 } finally {
-                    // Taking a whole scene down now and then fails inside Compose ("LayoutNode not found in RectList"). The picture is made by then.
-                    runCatching { scene.close() }
+                    scene.close()
                 }
             }.onFailure {
                 it.printStackTrace()
