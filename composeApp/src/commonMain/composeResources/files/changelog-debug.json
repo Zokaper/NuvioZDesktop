@@ -301,6 +301,10 @@
     {
       "build": 158,
       "text": "Subtitles made for another version are no longer synced part by part: the built-in subtitles it trusted can be wrong themselves. Automatic subtitles from add-ons still skip forced ones. Subtitle sync is no longer a page of the What's New tour, only a line in the list."
+    },
+    {
+      "build": 159,
+      "text": "From the phone and TV app: first setup is seven short pages and links TorBox with a code, Settings is a menu with its page beside it and a search, Advanced Setup is gone, a new account names its first profile, and a film without a source offers to set one up. Sources are picked faster. Also fixed: stuck on Who's watching, updates hidden behind debug builds, an add-on's error clip playing as the next episode, and clicks that were lost near the edge of a list. Test: every page of Settings, Go through setup again, and playing something in your usual mode."
     }
   ]
 }
