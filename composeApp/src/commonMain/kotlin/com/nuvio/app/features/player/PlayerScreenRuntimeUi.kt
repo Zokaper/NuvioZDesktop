@@ -308,6 +308,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val watchTogetherPanel = projectWatchTogetherPanel(
         WatchTogetherPanelInputs(
             shareable = args.onStartWatchTogether != null && activePartySourceDescriptor != null,
+            needsHandle = socialUiState.needsHandleSetup && !socialUiState.isLoading &&
+                !socialUiState.isOfflineCache && socialUiState.errorMessage == null,
             playbackContentId = parentMetaId,
             playbackVideoId = playbackSession.videoId,
             playbackTitle = listOfNotNull(
@@ -1441,7 +1443,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             },
             onSourcesClick = if (activeVideoId != null) { { openSourcesPanel() } } else null,
             onEpisodesClick = if (isSeries) { { openEpisodesPanel() } } else null,
-            onNextEpisodeClick = if (nextEpisodeInfo?.hasAired == true) { { playNextEpisodeFromControls() } } else null,
+            onNextEpisodeClick = if (nextEpisodeInfo?.hasAired == true && ownsNextEpisode) { { playNextEpisodeFromControls() } } else null,
             chapters = chapters,
             onChaptersClick = if (chapters.isNotEmpty()) { { openChaptersPanel() } } else null,
             onOpenInExternalPlayer = args.onOpenInExternalPlayer
