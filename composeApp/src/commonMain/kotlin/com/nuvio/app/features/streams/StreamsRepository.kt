@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -407,7 +408,7 @@ object StreamsRepository {
                 }
             }
 
-            fun presentStreamGroup(group: AddonStreamGroup): AddonStreamGroup {
+            suspend fun presentStreamGroup(group: AddonStreamGroup): AddonStreamGroup {
                 // Results held from earlier predate releases tried since: label and arrange them again.
                 val arrangedGroup = UsenetPlayback.arrangeOutcomes(group)
                 val badgeGroup = badges.present(arrangedGroup) { stream ->
@@ -418,7 +419,12 @@ object StreamsRepository {
                     settings = debridSettings,
                 ).firstOrNull() ?: badgeGroup
                 // Read here, off the UI thread: the screen asks for every one of these as it draws the list.
-                presented.streams.forEach { stream -> SourceFactsExtractor.extract(stream) }
+                // Shared out, because a list can hold a thousand and a TV box reads them slowly.
+                coroutineScope {
+                    presented.streams.chunked((presented.streams.size / 4).coerceAtLeast(50)).forEach { part ->
+                        launch(Dispatchers.Default) { part.forEach { stream -> SourceFactsExtractor.extract(stream) } }
+                    }
+                }
                 PlaybackLinkAges.note(presented.streams)
                 return presented
             }
