@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -70,13 +71,21 @@ fun rememberFocusBringIntoViewSpec(): BringIntoViewSpec {
     val current = LocalBringIntoViewSpec.current
     if (!isDesktop) return current
     val margin = with(LocalDensity.current) { 48.dp.toPx() }
-    return remember(margin) { EdgeMarginBringIntoViewSpec(margin) }
+    val navigating by rememberUpdatedState(rememberIsControllerNavigationActive())
+    return remember(margin) { EdgeMarginBringIntoViewSpec(margin) { navigating } }
 }
 
+/**
+ * Keeps a gap from the edge for whoever moves with arrows or a controller. Not for a mouse: pressing something
+ * focuses it, so a row near the edge moved away under the pointer before the button was let go, and the click was lost.
+ */
 @OptIn(ExperimentalFoundationApi::class)
-private class EdgeMarginBringIntoViewSpec(private val margin: Float) : BringIntoViewSpec {
+private class EdgeMarginBringIntoViewSpec(
+    private val margin: Float,
+    private val navigating: () -> Boolean,
+) : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val edge = if (size + margin * 2 <= containerSize) margin else 0f
+        val edge = if (navigating() && size + margin * 2 <= containerSize) margin else 0f
         return super.calculateScrollDistance(offset - edge, size + edge * 2, containerSize)
     }
 }
