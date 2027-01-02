@@ -76,7 +76,7 @@ internal fun LazyListScope.zAdvancedPageContent(
         SettingsPage.Advanced -> zPage {
             ZRows(
                 *zAdvancedPages(player, isTelevision).map<Pair<SettingsPage, StringResource>, @Composable () -> Unit> { (target, line) ->
-                    { ZNavRow(stringResource(target.titleRes), stringResource(line)) { open(target) } }
+                    { ZNavRow(zPageTitle(target), stringResource(line)) { open(target) } }
                 }.toTypedArray(),
             )
         }

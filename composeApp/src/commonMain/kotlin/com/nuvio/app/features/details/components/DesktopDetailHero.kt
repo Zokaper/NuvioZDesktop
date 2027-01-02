@@ -96,11 +96,15 @@ import com.nuvio.app.core.ui.WideDesktopViewportAspectRatio
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.formatRuntimeForDisplay
 import com.nuvio.app.features.tmdb.originalTmdbImageUrl
+import com.nuvio.app.features.settings.SettingsPage
+import com.nuvio.app.features.settings.ZSettingsNavigation
+import com.nuvio.app.features.streams.isNothingSetUp
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.detail_logo_content_description
 import nuvio.composeapp.generated.resources.hero_add_to_library
 import nuvio.composeapp.generated.resources.hero_mark_unwatched
 import nuvio.composeapp.generated.resources.playback_unavailable
+import nuvio.composeapp.generated.resources.zhome_no_source_action
 import nuvio.composeapp.generated.resources.random_episode_title
 import nuvio.composeapp.generated.resources.shuffle_stop
 import nuvio.composeapp.generated.resources.hero_mark_watched
@@ -399,10 +403,16 @@ fun DesktopDetailHero(
                     onClick = onClick,
                 )
             }
+            // Nuvio Z: without any source the button is the way to set one up, as in ZDetailActions.
+            val setUp = !isPrimaryPlayEnabled && isNothingSetUp()
             DetailActionButtons(
                 modifier = Modifier.widthIn(max = 520.dp),
-                playLabel = if (isPrimaryPlayEnabled) playButtonLabel else stringResource(Res.string.playback_unavailable),
-                playEnabled = isPrimaryPlayEnabled,
+                playLabel = when {
+                    setUp -> stringResource(Res.string.zhome_no_source_action)
+                    isPrimaryPlayEnabled -> playButtonLabel
+                    else -> stringResource(Res.string.playback_unavailable)
+                },
+                playEnabled = isPrimaryPlayEnabled || setUp,
                 pinnedAction = shuffleAction?.takeIf { shuffleEnabled },
                 secondaryActions = buildList {
                     titleDownloadAction?.let(::add)
@@ -442,8 +452,8 @@ fun DesktopDetailHero(
                     socialRecommendAction()?.let(::add)
                 },
                 isTablet = true,
-                onPlayClick = onPlayClick,
-                onPlayLongClick = onPlayLongClick,
+                onPlayClick = if (setUp) ({ ZSettingsNavigation.open(SettingsPage.ContentDiscovery) }) else onPlayClick,
+                onPlayLongClick = onPlayLongClick.takeUnless { setUp },
             )
             SocialRecommendedByLine(meta.id, Modifier.padding(top = 16.dp).widthIn(max = 520.dp))
         }

@@ -1,4 +1,19 @@
-Last updated: 2026-12-29
+Last updated: 2027-01-02
+
+## What the phone and TV app learned, on the computer (2027-01-02)
+
+Branch `claude/simpler-setup`, from `claude/0.1.45-final`. Not pushed, not in any build. The maintainer agreed to all of it for the coming release.
+
+- **Setup is seven pages** and links TorBox with a code; a shared key still works. **Settings** is a menu with the page beside it, and **Advanced settings** for the technical rest.
+  Advanced Setup is gone; What's New opens the matching Settings page.
+- **A new account** names its first profile on a page of its own. **Without a source**, Home and title pages offer "Set up a source". Without an account there are film lists and subtitles from the start.
+- **Fixes:** opening a profile twice no longer locks the app on "Who's watching?"; the updater looks past 20 debug builds; an add-on's short error clip no longer plays as the next episode;
+  a source that fails before it opens no longer wipes the episode's length; Watch Together says when a handle is missing; without internet, Search stops waiting in time.
+- **What only a computer has** is in `ZDesktopSettings.kt`: hold to speed, animated artwork, Home background, controller, choosing any player on the disk. `ZSettingsHubDesktopTest` fails when
+  a row has no page or is listed twice, `SettingsRenderHarness` draws every page.
+- **Shared files that now differ from the phone's on purpose:** `SettingsScreen`, `SettingsModels`, `ZSettingsRoot`, `ZSettingsFrame`, `ZSettingsPages`, `ZSettingsAdvanced`, `ZSettingsSearch`, `ZSettingsWide`
+  (no "Keep Nuvio working", the rows above, the kept search, controller focus). Of `features/tv` only `TvFocus` and `TvFrameRate` are here, because the shared pages name them.
+- **Still to come over:** the faster source loading (nuvio-z `0a7a43514`, `d5fc5714b`, `3b014aa2a` and what follows), when that work is finished.
 
 ## Subtitle sync in this release (2026-12-30)
 

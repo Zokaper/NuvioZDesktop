@@ -126,6 +126,13 @@ internal fun zAmendSettingsSearchEntries(
     if (isDesktop) {
         row("animated-artwork", Res.string.settings_poster_animated_artwork, SettingsPage.PosterCustomization)
         row("home-background", Res.string.settings_meta_background_mode, SettingsPage.Homescreen)
+        row("hold-to-speed", Res.string.settings_playback_hold_to_speed, SettingsPage.SkippingAndControls)
+        row("hold-speed", Res.string.settings_playback_hold_speed, SettingsPage.SkippingAndControls)
+        row("interface-size", Res.string.settings_appearance_desktop_ui_zoom, SettingsPage.ThisDevice)
+        if (PlatformSettingsExtensions.startupRows != null) {
+            row("close-window", Res.string.social_close_window, SettingsPage.ThisDevice)
+            row("start-windows", Res.string.social_start_windows, SettingsPage.ThisDevice)
+        }
     }
     if (!television && !isDesktop) {
         row("legacy-layout", Res.string.settings_playback_legacy_layout, SettingsPage.SkippingAndControls)

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.controller.controllerInputEnabled
 import com.nuvio.app.core.storage.DesktopStorage
@@ -56,6 +57,16 @@ class DesktopSettingsSearchTest {
             }
         } finally {
             controllerInputEnabled = original
+        }
+    }
+
+    @Test
+    fun searchFindsWhatOnlyAComputerHas() {
+        compose.setContent { NuvioTheme { SettingsScreen() } }
+        compose.onNode(hasText("Search")).performClick()
+        listOf("Hold To Speed", "Hold Speed", "Interface Size", "Animated artwork").forEach { words ->
+            compose.onNode(hasSetTextAction()).performTextReplacement(words)
+            compose.onNode(hasText(words) and !hasSetTextAction()).assertExists()
         }
     }
 
