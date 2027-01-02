@@ -158,11 +158,6 @@ internal enum class AppGateScreen {
     Main,
 }
 
-private data class PendingProfileSwitch(
-    val profile: NuvioProfile,
-    val syncOnEnter: Boolean,
-)
-
 @Composable
 internal fun AppGate(
     initialTab: AppScreenTab,
@@ -296,6 +291,7 @@ internal fun AppGate(
         mutableStateOf(if (AppGateResume.canResumeMain()) AppGateScreen.Main.name else AppGateScreen.Loading.name)
     }
     var pendingProfileSwitch by remember { mutableStateOf<PendingProfileSwitch?>(null) }
+    val profileSwitchRequests = remember { ProfileSwitchRequests() }
     var editingProfile by remember { mutableStateOf<NuvioProfile?>(null) }
     var startupUnlockProfileIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var autoSkipProfileSelection by rememberSaveable { mutableStateOf(false) }
@@ -556,7 +552,7 @@ internal fun AppGate(
             profileSelectionTransitionActive = true
             skipProfileSelectionEnterAnimation = true
             appGateController.beginContentReload()
-            pendingProfileSwitch = PendingProfileSwitch(profile, syncOnEnter = true)
+            pendingProfileSwitch = profileSwitchRequests.next(pendingProfileSwitch, profile, syncOnEnter = true)
             gateScreen = AppGateScreen.ProfileSwitching.name
             onActivate?.invoke(AppScreenTab.Home)
         }
@@ -587,7 +583,7 @@ internal fun AppGate(
         }
         autoSkipProfileSelection = false
         profileSelectionLoading = true
-        pendingProfileSwitch = PendingProfileSwitch(profile, sync)
+        pendingProfileSwitch = profileSwitchRequests.next(pendingProfileSwitch, profile, sync)
         gateScreen = AppGateScreen.ProfileSwitching.name
     }
 
@@ -609,11 +605,13 @@ internal fun AppGate(
             arrivalPending = SetupProfileFlags.arrivalPending(request.profile.profileIndex)
             reviewSetupRequested = false
         }.onSuccess {
+            if (pendingProfileSwitch != request) return@LaunchedEffect // Z: another one took over
             pendingProfileSwitch = null
             profileSelectionLoading = false
             profileSelectionTransitionActive = false
             gateScreen = AppGateScreen.Main.name
         }.onFailure {
+            if (pendingProfileSwitch != request) return@LaunchedEffect // Z: cancelled by the one that took over
             pendingProfileSwitch = null
             profileSelectionLoading = false
             profileSelectionTransitionActive = false
