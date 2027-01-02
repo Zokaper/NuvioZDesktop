@@ -2,7 +2,7 @@ package com.nuvio.app.features.setup
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,17 +20,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.nuvio.app.core.language.AudioLanguageOption
-import com.nuvio.app.core.language.SubtitleLanguageOption
 import com.nuvio.app.core.ui.AppTheme
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.nuvioConsumePointerEvents
-import com.nuvio.app.features.details.MetaEpisodeCardStyle
-import com.nuvio.app.features.details.MetaScreenBackgroundMode
-import com.nuvio.app.features.downloads.DynamicRangePolicy
-import com.nuvio.app.features.playback.LanguageStrictness
-import com.nuvio.app.features.playback.PlaybackMode
-import com.nuvio.app.features.watchprogress.ContinueWatchingSectionStyle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -121,14 +113,16 @@ class SetupWizardClickTest {
      */
     @Test
     fun desktopLayoutNavigatesOneStepPerClickDuringTransitions() {
-        val plan = SetupWizardPlan(playbackModeName = PlaybackMode.STREAMLINED.name)
-        var step by mutableStateOf(SetupStep.Look)
+        val values = desktopSetupValues(sourcesStatus = SetupSourcesStatus.Recommended)
+        val plan = desktopSetupPlan(values)
+        var step by mutableStateOf(SetupStep.Sources)
         var advances = 0
         var backs = 0
         withScene({
             ConsumingRoot {
-                WizardFrame(
+                SetupDesktopFrame(
                     step = step,
+                    values = values,
                     plan = plan,
                     onBack = {
                         backs++
@@ -141,7 +135,7 @@ class SetupWizardClickTest {
                 )
             }
         }) { scene ->
-            val forward = setupWizardSteps(plan).dropWhile { it != SetupStep.Look }.drop(1)
+            val forward = FirstSetupSteps.drop(1)
             forward.forEachIndexed { index, expected ->
                 scene.click(scene.nodeWithText(NextLabel).center(), jitter = index % 2 == 1, settleMs = 16)
                 assertEquals(expected, step, "Next #${index + 1} should land on $expected")
@@ -150,128 +144,21 @@ class SetupWizardClickTest {
 
             scene.click(scene.nodeWithText(BackLabel).center(), jitter = true, settleMs = 16)
             assertEquals(1, backs)
-            assertEquals(previousSetupStep(forward.last(), plan), step)
+            assertEquals(SetupStep.Theme, step)
         }
     }
 
-    // --- Advanced Setup (setup + settings pass): the hub and its panel frame -----------------
-
-    private val hubFacts = AdvancedSetupFacts(isDesktop = true, playbackModeName = PlaybackMode.STREAMLINED.name)
-
-    @Composable
-    private fun Hub(onOpen: (AdvancedSetupCategory) -> Unit, onTour: () -> Unit) {
-        AdvancedSetupHub(
-            facts = hubFacts,
-            values = AdvancedSetupValues(),
-            reviewed = emptyList(),
-            insets = androidx.compose.foundation.layout.PaddingValues(0.dp),
-            windowWidth = 1280.dp,
-            onOpenCategory = onOpen,
-            onStartTour = onTour,
-            onClose = {},
-        )
-    }
-
+    /** The checklist's rows are the way back to one page; a click opens that page once. */
     @Test
-    fun hubCategoryCardOpensItsCategoryOncePerClick() {
-        val opened = mutableListOf<AdvancedSetupCategory>()
-        withScene({ ConsumingRoot { Hub(onOpen = { opened += it }, onTour = {}) } }) { scene ->
-            scene.click(scene.nodeWithText("Skipping & next episode").center(), jitter = true)
-            scene.click(scene.nodeWithText("Subtitles").center(), jitter = false)
-            assertEquals(listOf(AdvancedSetupCategory.Skipping, AdvancedSetupCategory.Subtitles), opened)
+    fun aChecklistRowOpensItsPage() {
+        val opened = mutableListOf<SetupStep>()
+        val values = desktopSetupValues(sourcesStatus = SetupSourcesStatus.Recommended)
+        withScene({ ConsumingRoot { SetupDesktopFrame(SetupStep.Done, values, onChange = { opened += it }) } }) { scene ->
+            val row = scene.nodeWithText("Language").center()
+            val change = scene.nodesWithText("Change").minBy { kotlin.math.abs(it.center().y - row.y) }
+            scene.click(change.center(), jitter = true)
+            assertEquals(listOf(SetupStep.Language), opened)
         }
-    }
-
-    @Test
-    fun hubTourButtonStartsTheTourOnce() {
-        var tours = 0
-        withScene({ ConsumingRoot { Hub(onOpen = {}, onTour = { tours++ }) } }) { scene ->
-            scene.click(scene.nodeWithText("Take the full tour").center(), jitter = true)
-            assertEquals(1, tours)
-        }
-    }
-
-    /** The two-pane panel frame walks one panel per Next, and Done ends the category. */
-    @Test
-    fun panelFrameAdvancesOnePanelPerClick() {
-        var panel by mutableStateOf<AdvancedSetupPanel?>(AdvancedSetupPanel.SkipSegments)
-        var advances = 0
-        withScene({
-            ConsumingRoot {
-                val current = panel
-                if (current != null) {
-                    val panels = advancedSetupPanels(current.category, hubFacts)
-                    AdvancedSetupPanelFrame(
-                        panel = current,
-                        facts = hubFacts,
-                        values = AdvancedSetupValues(),
-                        touring = false,
-                        position = (panels.indexOf(current) + 1) to panels.size,
-                        isLast = nextAdvancedSetupPanel(current, hubFacts) == null,
-                        wideDesktop = true,
-                        windowHeight = 820.dp,
-                        insets = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                        onBack = { panel = previousAdvancedSetupPanel(current, hubFacts) },
-                        onAdvance = {
-                            advances++
-                            panel = nextAdvancedSetupPanel(current, hubFacts)
-                        },
-                        onClose = {},
-                        onSocialEnabledChange = {},
-                    )
-                }
-            }
-        }) { scene ->
-            scene.click(scene.nodeWithText(NextLabel).center(), jitter = true, settleMs = 16)
-            assertEquals(AdvancedSetupPanel.NextEpisode, panel)
-            scene.click(scene.nodeWithText("Done").center(), jitter = false, settleMs = 250)
-            assertEquals(null, panel)
-            assertEquals(2, advances)
-        }
-    }
-
-    /**
-     * "Set up in Settings" (setup polish): the link asks for the page and nothing else - the panel is
-     * not closed, not advanced and not left - and the page it asks for is one the hub hosts over
-     * itself (`ZNestedSettingsPage`), so Back lands on this same panel.
-     */
-    @Test
-    fun setUpInSettingsOpensThePageWithoutLeavingThePanel() {
-        val requested = mutableListOf<com.nuvio.app.features.settings.SettingsPage>()
-        var panel by mutableStateOf<AdvancedSetupPanel?>(AdvancedSetupPanel.EnhancedMetadata)
-        var closes = 0
-        withScene({
-            ConsumingRoot {
-                val current = panel
-                if (current != null) {
-                    AdvancedSetupPanelFrame(
-                        panel = current,
-                        facts = hubFacts,
-                        values = AdvancedSetupValues(),
-                        touring = true,
-                        position = 20 to 25,
-                        isLast = false,
-                        wideDesktop = true,
-                        windowHeight = 820.dp,
-                        insets = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                        onBack = { panel = null },
-                        onAdvance = { panel = null },
-                        onClose = { closes++ },
-                        onSocialEnabledChange = {},
-                        onOpenSettings = { requested += it },
-                    )
-                }
-            }
-        }) { scene ->
-            scene.click(scene.nodeWithText("Set up in Settings").center(), jitter = true)
-            assertEquals(listOf(com.nuvio.app.features.settings.SettingsPage.MdbListRatings), requested)
-            assertEquals(AdvancedSetupPanel.EnhancedMetadata, panel)
-            assertEquals(0, closes)
-        }
-        requested.forEach { page ->
-            kotlin.test.assertTrue(com.nuvio.app.features.settings.ZNestedSettingsPage.supports(page), "$page is hosted over the hub")
-        }
-        kotlin.test.assertTrue(com.nuvio.app.features.settings.ZNestedSettingsPage.supports(com.nuvio.app.features.settings.SettingsPage.TraktAuthentication))
     }
 
     @Composable
@@ -281,63 +168,8 @@ class SetupWizardClickTest {
 
     @Composable
     private fun Advance(onAdvance: () -> Unit) {
-        SetupAdvanceButton(step = SetupStep.Look, plan = SetupWizardPlan(), onAdvance = onAdvance)
-    }
-
-    @Composable
-    private fun WizardFrame(step: SetupStep, plan: SetupWizardPlan, onBack: () -> Unit, onAdvance: () -> Unit) {
-        SetupWizardDesktopLayout(
-            step = step,
-            plan = plan,
-            specimen = SetupSpecimen.Diagram,
-            dismissible = false,
-            onDismiss = {},
-            playbackMode = PlaybackMode.STREAMLINED,
-            posterWidthDp = 126,
-            posterCornerRadiusDp = 8,
-            landscapeCards = false,
-            showCardTitles = true,
-            heroEnabled = true,
-            continueWatchingStyle = ContinueWatchingSectionStyle.Card,
-            useEpisodeThumbnails = true,
-            blurNextUp = false,
-            backgroundMode = MetaScreenBackgroundMode.Cinematic,
-            episodeCardStyle = MetaEpisodeCardStyle.Horizontal,
-            blurUnwatchedEpisodes = false,
-            tabLayout = false,
-            nextUpLabel = "Next episode",
-            topInset = 0.dp,
-            bottomInset = 0.dp,
-            onBack = onBack,
-            onAdvance = onAdvance,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            SetupStepBody(
-                step = step,
-                goingForward = true,
-                playbackMode = PlaybackMode.STREAMLINED,
-                languageStrictness = LanguageStrictness.REQUIRE,
-                dynamicRangePolicy = DynamicRangePolicy.ANY,
-                qualityCeilingMbps = 0,
-                preferredAudioLanguage = AudioLanguageOption.DEVICE,
-                preferredSubtitleLanguage = SubtitleLanguageOption.NONE,
-                posterWidthDp = 126,
-                landscapeCards = false,
-                selectedTheme = AppTheme.WHITE,
-                amoledEnabled = false,
-                socialEnabled = false,
-                socialProbeUnknown = false,
-                socialSignedIn = false,
-                socialHandle = "",
-                socialHandleBusy = false,
-                socialHandleMessage = null,
-                onSocialEnabledChange = {},
-                onSocialHandleChange = {},
-                onSaveSocialHandle = {},
-                sources = SetupSourcesState(),
-                existingSourceName = "Existing Streams",
-                sourcesActions = SetupSourcesActions(),
-            )
+        Box(Modifier.width(320.dp)) {
+            SetupPanelFooter(SetupChrome("", null, null, 7, NextLabel, canGoBack = false), onBack = {}, onAdvance = onAdvance)
         }
     }
 
@@ -385,6 +217,11 @@ class SetupWizardClickTest {
         )
         advance(settleMs)
     }
+
+    private fun ImageComposeScene.nodesWithText(text: String): List<SemanticsNode> =
+        semanticsOwners.flatMap { owner -> owner.rootSemanticsNode.flatten() }.filter { node ->
+            node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
+        }
 
     private fun ImageComposeScene.nodeWithText(text: String): SemanticsNode {
         val all = semanticsOwners.flatMap { owner -> owner.rootSemanticsNode.flatten() }

@@ -33,6 +33,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -61,6 +63,7 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -440,6 +443,8 @@ fun NuvioInputField(
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     trailingContent: (@Composable (() -> Unit))? = null,
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     val tokens = MaterialTheme.nuvio
     OutlinedTextField(
@@ -448,6 +453,16 @@ fun NuvioInputField(
         modifier = modifier.fillMaxWidth(),
         singleLine = true,
         visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions,
+        // Nuvio Z: with a remote, the keyboard's tick leads on from the field.
+        keyboardActions = if (RemoteInput.isTelevision && keyboardActions == KeyboardActions.Default) {
+            KeyboardActions {
+                defaultKeyboardAction(ImeAction.Done)
+                RemoteInput.finishTyping()
+            }
+        } else {
+            keyboardActions
+        },
         shape = shape,
         placeholder = {
             Text(

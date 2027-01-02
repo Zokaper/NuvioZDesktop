@@ -130,10 +130,12 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 internal fun LazyListScope.metaScreenSettingsContent(
     isTablet: Boolean,
     uiState: MetaScreenSettingsUiState,
+    // Nuvio Z: the look is on Film and series pages; the parts and their order have a page of their own.
+    partsOnly: Boolean = false,
 ) {
     val showHeroTrailerPlaybackSetting = AppFeaturePolicy.heroTrailerPlaybackSupported &&
         AppFeaturePolicy.trailerPlaybackMode == TrailerPlaybackMode.IN_APP
-    item {
+    if (!partsOnly) item {
         SettingsSection(
             title = stringResource(Res.string.settings_meta_section_appearance),
             isTablet = isTablet,
@@ -270,6 +272,11 @@ private fun MetaSectionReorderableList(
                             onEnabledChange = { MetaScreenSettingsRepository.setEnabled(item.key, it) },
                             onTabGroupChange = { MetaScreenSettingsRepository.setTabGroup(item.key, it) },
                             dragHandleScope = this@ReorderableItem,
+                            // Not on "Reset to default", which is above it.
+                            remoteStart = index == 0,
+                            onMove = { direction ->
+                                items.getOrNull(index + direction)?.let { MetaScreenSettingsRepository.moveByKey(item.key, it.key) }
+                            },
                         )
                     }
                 }
@@ -288,6 +295,8 @@ private fun MetaSectionRow(
     onEnabledChange: (Boolean) -> Unit,
     onTabGroupChange: (Int?) -> Unit,
     dragHandleScope: ReorderableCollectionItemScope,
+    remoteStart: Boolean,
+    onMove: (Int) -> Unit,
 ) {
     val horizontalPadding = if (isTablet) 20.dp else 16.dp
     val verticalPadding = if (isTablet) 18.dp else 16.dp
@@ -354,6 +363,7 @@ private fun MetaSectionRow(
             Switch(
                 checked = item.enabled,
                 onCheckedChange = onEnabledChange,
+                modifier = if (remoteStart) Modifier.zPageStart() else Modifier,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                     checkedTrackColor = MaterialTheme.colorScheme.primary,
@@ -361,7 +371,13 @@ private fun MetaSectionRow(
                     uncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant,
                 ),
             )
-            IconButton(
+            if (com.nuvio.app.core.ui.RemoteInput.isTelevision) {
+                com.nuvio.app.core.ui.NuvioRemoteDragHandle(
+                    contentDescription = stringResource(Res.string.action_reorder),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    onMove = onMove,
+                )
+            } else IconButton(
                 modifier = with(dragHandleScope) {
                     Modifier.draggableHandle(
                         onDragStarted = {
@@ -444,7 +460,7 @@ internal fun BackgroundModeRow(
     }
 }
 
-private val MetaScreenBackgroundMode.labelRes: StringResource
+internal val MetaScreenBackgroundMode.labelRes: StringResource
     get() = when (this) {
         MetaScreenBackgroundMode.Normal -> Res.string.settings_meta_background_mode_normal
         MetaScreenBackgroundMode.Cinematic -> Res.string.settings_meta_background_mode_cinematic

@@ -50,6 +50,7 @@ import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.LocalNuvioReorderSession
 import com.nuvio.app.core.ui.NuvioDragHandle
+import com.nuvio.app.features.settings.zPageStart
 import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.NuvioInfoBadge
 import com.nuvio.app.core.ui.NuvioInputField
@@ -96,7 +97,8 @@ internal fun LazyListScope.addonsPageContent(rows: List<AddonListRow>) {
         AddonsPageHeader(modifier = Modifier.fillMaxWidth())
     }
     items(rows, key = { it.reorderKey }) { row ->
-        AddonListRowItem(row)
+        // A remote starts on the first add-on: on the address field, the keyboard would cover the page.
+        AddonListRowItem(row, if (row.reorderKey == rows.first().reorderKey) Modifier.zPageStart() else Modifier)
     }
 }
 
@@ -229,9 +231,9 @@ private fun AddonsPageHeader(
 
 
 @Composable
-private fun LazyItemScope.AddonListRowItem(row: AddonListRow) {
+private fun LazyItemScope.AddonListRowItem(row: AddonListRow, modifier: Modifier = Modifier) {
     NuvioReorderableItem(key = row.reorderKey) { dragHandleScope, isDragging ->
-        AddonListRowCard(row = row, dragHandleScope = dragHandleScope, isDragging = isDragging)
+        AddonListRowCard(row = row, dragHandleScope = dragHandleScope, isDragging = isDragging, modifier = modifier)
     }
 }
 
@@ -240,9 +242,10 @@ private fun AddonListRowCard(
     row: AddonListRow,
     dragHandleScope: ReorderableCollectionItemScope?,
     isDragging: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val compact = LocalNuvioReorderSession.current?.isCompact == true
-    val cardModifier = Modifier.shadow(
+    val cardModifier = modifier.shadow(
         elevation = if (isDragging) 8.dp else 0.dp,
         shape = MaterialTheme.nuvio.shapes.card,
         clip = false,

@@ -44,6 +44,8 @@ class DesktopSettingsSearchTest {
             }
         }
         try {
+            // On a wide window, search is a page beside the menu.
+            compose.onNode(hasText("Search")).performClick()
             compose.onNode(hasSetTextAction()).performTextInput(title)
             val row = compose.onNode(hasText(title) and !hasSetTextAction())
             row.performClick()

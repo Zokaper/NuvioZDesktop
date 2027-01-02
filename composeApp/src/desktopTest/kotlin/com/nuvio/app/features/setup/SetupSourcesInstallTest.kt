@@ -20,7 +20,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class SetupSourcesControllerTest {
+/** Installing a source and keeping its key secret. Which page comes next is `SetupSourcesControllerTest`, shared with the phone. */
+class SetupSourcesInstallTest {
 
     private val key = "tb_SECRET_key_0123456789abcdef"
     private val manifestUrl = "$Base/stremio/uuid-2/ENC/manifest.json"
@@ -32,35 +33,16 @@ class SetupSourcesControllerTest {
         val controller = controller()
         assertEquals(SetupSourcesMode.Choice, controller.state.value.mode)
 
-        controller.chooseRecommended()
-        assertEquals(SetupSourcesMode.Recommended, controller.state.value.mode)
+        controller.choose(SetupSourcesMode.SharedKey)
+        assertEquals(SetupSourcesMode.SharedKey, controller.state.value.mode)
 
         controller.setTorBoxApiKey(key)
         controller.backToChoice()
         assertEquals(SetupSourcesMode.Choice, controller.state.value.mode)
         assertEquals("", controller.state.value.torBoxApiKey, "going back must drop a typed key")
 
-        controller.chooseManual()
+        controller.choose(SetupSourcesMode.Manual)
         assertEquals(SetupSourcesMode.Manual, controller.state.value.mode)
-    }
-
-    @Test
-    fun languagesFollowTheLanguageStepUntilPickedHere() {
-        val controller = controller()
-        controller.seedLanguages("pt-BR", "none")
-        assertEquals("pt", controller.state.value.sourceLanguageCode)
-        assertEquals("pt", controller.state.value.subtitleLanguageCode, "an unmapped subtitle falls back to the source")
-
-        controller.seedLanguages("device", "ja")
-        assertEquals("en", controller.state.value.sourceLanguageCode)
-        assertEquals("ja", controller.state.value.subtitleLanguageCode)
-
-        controller.setSubtitleLanguage("fr")
-        controller.seedLanguages("de", "de")
-        assertEquals("fr", controller.state.value.subtitleLanguageCode, "a pick made here is not overwritten")
-
-        controller.setSourceLanguage("xx")
-        assertEquals("en", controller.state.value.sourceLanguageCode, "a code the template cannot express is ignored")
     }
 
     // --- successful native setup -----------------------------------------------------------
@@ -75,8 +57,8 @@ class SetupSourcesControllerTest {
             install = { url -> installs += url; AddAddonResult.Success(manifest("Nuvio Z Recommended")) },
             rememberCredentials = { url, recovery -> remembered += url to recovery },
         )
-        controller.seedLanguages("ja", "en")
-        controller.chooseRecommended()
+        controller.setLanguages(SourceLanguages(audio = "ja", subtitles = "en"))
+        controller.choose(SetupSourcesMode.SharedKey)
         controller.setTorBoxApiKey(key)
 
         controller.setUpRecommended()
@@ -94,7 +76,7 @@ class SetupSourcesControllerTest {
         // Kept past the step, so a later template change can be applied to this install.
         assertEquals(manifestUrl to state.recovery, remembered.single())
 
-        controller.forgetSensitive()
+        controller.leavePage()
         assertNull(controller.state.value.recovery, "recovery details must not outlive the step")
     }
 
@@ -120,7 +102,7 @@ class SetupSourcesControllerTest {
             createConfig = { AioStreamsConfigResult.Failed(RecommendedSourceFailure.Rejected, "Invalid TorBox key") },
             install = { installed = true; AddAddonResult.Success(manifest("x")) },
         )
-        controller.chooseRecommended()
+        controller.choose(SetupSourcesMode.SharedKey)
         controller.setTorBoxApiKey(key)
 
         controller.setUpRecommended()
@@ -131,7 +113,7 @@ class SetupSourcesControllerTest {
         assertEquals("", state.torBoxApiKey)
         assertFalse(state.busy)
         assertNull(state.configuredName)
-        assertEquals(SetupSourcesMode.Recommended, state.mode, "the user stays on the form to try again")
+        assertEquals(SetupSourcesMode.SharedKey, state.mode, "the user stays on the form to try again")
         assertFalse(installed)
 
         controller.setTorBoxApiKey("x")
@@ -239,7 +221,7 @@ class SetupSourcesControllerTest {
             install = { installs++; AddAddonResult.Error("Addon is already installed") },
             installedAddons = { listOf(installed("https://addon.example/manifest.json", "Torrentio")) },
         )
-        controller.chooseManual()
+        controller.choose(SetupSourcesMode.Manual)
         controller.setManualUrl("https://addon.example/manifest.json")
 
         controller.installManual("blank")
@@ -259,7 +241,7 @@ class SetupSourcesControllerTest {
             createConfig = { creates++; created() },
             install = { url -> installs += url; AddAddonResult.Success(manifest("Torrentio")) },
         )
-        controller.chooseManual()
+        controller.choose(SetupSourcesMode.Manual)
         controller.setManualUrl("https://torrentio.example/manifest.json")
 
         controller.installManual("Enter a URL")
@@ -273,7 +255,7 @@ class SetupSourcesControllerTest {
     @Test
     fun manualPathReportsBlankAndInstallerErrors() = runBlocking {
         val controller = controller(install = { AddAddonResult.Error("Manifest could not be loaded") })
-        controller.chooseManual()
+        controller.choose(SetupSourcesMode.Manual)
 
         controller.installManual("Enter a URL")
         assertEquals("Enter a URL", controller.state.value.manualError)
@@ -343,7 +325,7 @@ class SetupSourcesControllerTest {
         controller.setUpRecommended()
         val state = controller.state.value
         val fields = listOf(
-            state.mode.name, state.torBoxApiKey, state.sourceLanguageCode, state.subtitleLanguageCode,
+            state.mode.name, state.torBoxApiKey, state.languages.toString(),
             state.recommendedFailureDetail, state.configuredName, state.manualUrl, state.manualError,
             state.recovery?.uuid, state.recovery?.password, state.recovery?.configureUrl,
         )

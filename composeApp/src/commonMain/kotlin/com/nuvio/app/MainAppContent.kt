@@ -851,6 +851,8 @@ internal fun MainAppContent(
         com.nuvio.app.features.settings.ZSettingsNavigation.requests.collect { pageName ->
             val page = runCatching { com.nuvio.app.features.settings.SettingsPage.valueOf(pageName) }.getOrNull()
                 ?: return@collect
+            // Asked from a film's page, which would stay on top of Settings.
+            if (!useNativeNavigation) navController.popToTabsRoot()
             activateTab(AppScreenTab.Settings)
             if (useNativeNavigation) {
                 navController.navigate(SettingsPageRoute(pageName = pageName, title = getString(page.titleRes)))
@@ -1024,7 +1026,8 @@ internal fun MainAppContent(
         if (!initialHomeReady || profileSwitchLoading) return@LaunchedEffect
         if (resumePromptItem != null) return@LaunchedEffect
         if (currentRoute is StreamRoute || currentRoute is PlayerRoute || currentRoute is PartyRoute) return@LaunchedEffect
-        if (showResumePromptOnLaunch) {
+        // Z: on a TV, Home opens on Continue Watching, and the card would lie over it.
+        if (showResumePromptOnLaunch && !com.nuvio.app.core.ui.RemoteInput.isTelevision) {
             resumePromptItem = ResumePromptRepository.consumeResumePrompt()
         }
     }
@@ -1426,6 +1429,10 @@ internal fun MainAppContent(
 
             when {
                 PlaybackAvailability.current().canStream(type, videoId) -> openStreams()
+                // Nuvio Z: an episode pressed before there is any source.
+                com.nuvio.app.features.streams.isNothingSetUp() -> com.nuvio.app.features.settings.ZSettingsNavigation.open(
+                    com.nuvio.app.features.settings.SettingsPage.ContentDiscovery,
+                )
                 // An add-on whose manifest never came may well have it: ask once more before saying no.
                 AddonRepository.hasMissingManifests() -> coroutineScope.launch {
                     AddonRepository.loadMissingManifests()

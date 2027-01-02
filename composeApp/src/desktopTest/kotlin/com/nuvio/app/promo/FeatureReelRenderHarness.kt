@@ -14,40 +14,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.AppScreenTab
-import com.nuvio.app.core.language.AudioLanguageOption
-import com.nuvio.app.core.language.SubtitleLanguageOption
-import com.nuvio.app.core.ui.AppTheme
-import com.nuvio.app.features.details.MetaEpisodeCardStyle
-import com.nuvio.app.features.details.MetaScreenBackgroundMode
 import com.nuvio.app.features.downloads.DownloadMode
-import com.nuvio.app.features.downloads.DownloadPolicy
-import com.nuvio.app.features.downloads.DynamicRangePolicy
 import com.nuvio.app.features.downloads.SourceFactsExtractor
 import com.nuvio.app.features.player.PlayerControlSourceItem
 import com.nuvio.app.features.player.PlayerControlSubtitleLanguageItem
 import com.nuvio.app.features.player.PlayerControlSubtitleOptionItem
 import com.nuvio.app.features.player.desktop.toControlsJson
-import com.nuvio.app.features.playback.LanguageStrictness
 import com.nuvio.app.features.playback.PlaybackLoadingScreen
 import com.nuvio.app.features.playback.PlaybackLoadingMotion
 import com.nuvio.app.features.playback.PlaybackMode
 import com.nuvio.app.features.playback.PlaybackProgressStep
 import com.nuvio.app.features.playback.playbackLoadingState
-import com.nuvio.app.features.setup.SetupSourcesActions
-import com.nuvio.app.features.setup.SetupSourcesState
-import com.nuvio.app.features.setup.SetupSpecimen
+import com.nuvio.app.features.setup.SetupDesktopFrame
+import com.nuvio.app.features.setup.SetupSourcesStatus
 import com.nuvio.app.features.setup.SetupStep
-import com.nuvio.app.features.setup.SetupStepBody
-import com.nuvio.app.features.setup.SetupWizardDesktopLayout
-import com.nuvio.app.features.setup.SetupWizardPlan
-import com.nuvio.app.features.setup.downloadSetupVariant
+import com.nuvio.app.features.setup.desktopSetupValues
 import com.nuvio.app.features.streams.AddonStreamGroup
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.streams.TabletStreamsLayout
 import com.nuvio.app.features.updater.formatFileSize
-import com.nuvio.app.features.watchprogress.ContinueWatchingSectionStyle
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.fail
@@ -272,71 +259,10 @@ class FeatureReelRenderHarness {
     }
 
     @androidx.compose.runtime.Composable
-    private fun WizardModeStep(mode: PlaybackMode) {
-        val plan = SetupWizardPlan(
-            playbackModeName = mode.name,
-            socialEnabled = true,
-            offerSocialIdentity = true,
-            downloadModeName = DownloadMode.AUTOMATIC.name,
-            isPhone = false,
-        )
-        SetupWizardDesktopLayout(
-            step = SetupStep.PlaybackMode,
-            plan = plan,
-            specimen = SetupSpecimen.Diagram,
-            dismissible = true,
-            onDismiss = {},
-            playbackMode = mode,
-            posterWidthDp = 126,
-            posterCornerRadiusDp = 8,
-            landscapeCards = false,
-            showCardTitles = true,
-            heroEnabled = true,
-            continueWatchingStyle = ContinueWatchingSectionStyle.Card,
-            useEpisodeThumbnails = true,
-            blurNextUp = false,
-            backgroundMode = MetaScreenBackgroundMode.Cinematic,
-            episodeCardStyle = MetaEpisodeCardStyle.Horizontal,
-            blurUnwatchedEpisodes = false,
-            tabLayout = false,
-            nextUpLabel = "Next episode",
-            topInset = 0.dp,
-            bottomInset = 0.dp,
-            onBack = {},
-            onAdvance = {},
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            SetupStepBody(
-                step = SetupStep.PlaybackMode,
-                goingForward = true,
-                playbackMode = mode,
-                languageStrictness = LanguageStrictness.REQUIRE,
-                dynamicRangePolicy = DynamicRangePolicy.ANY,
-                qualityCeilingMbps = 0,
-                preferredAudioLanguage = AudioLanguageOption.DEVICE,
-                preferredSubtitleLanguage = SubtitleLanguageOption.NONE,
-                posterWidthDp = 126,
-                landscapeCards = false,
-                selectedTheme = AppTheme.WHITE,
-                amoledEnabled = false,
-                socialEnabled = true,
-                socialProbeUnknown = false,
-                socialSignedIn = true,
-                socialHandle = "maya",
-                socialHandleBusy = false,
-                socialHandleMessage = null,
-                onSocialEnabledChange = {},
-                onSocialHandleChange = {},
-                onSaveSocialHandle = {},
-                sources = SetupSourcesState(),
-                existingSourceName = null,
-                sourcesActions = SetupSourcesActions(),
-                downloadMode = DownloadMode.AUTOMATIC,
-                downloadPolicy = DownloadPolicy(mode = DownloadMode.AUTOMATIC),
-                downloadSetupVariant = downloadSetupVariant(plan),
-            )
-        }
-    }
+    private fun WizardModeStep(mode: PlaybackMode) = SetupDesktopFrame(
+        step = SetupStep.PlaybackMode,
+        values = desktopSetupValues(playbackMode = mode, downloadMode = DownloadMode.AUTOMATIC, sourcesStatus = SetupSourcesStatus.Recommended),
+    )
 
     // --- the desktop player's panels -----------------------------------------------------------
 

@@ -1,7 +1,6 @@
 package com.nuvio.app.features.setup
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -17,19 +16,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioDesktopVerticalScrollbar
+import com.nuvio.app.core.ui.RemoteInput
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.nuvioBlockFocus
 import com.nuvio.app.features.details.MetaEpisodeCardStyle
 import com.nuvio.app.features.details.MetaScreenBackgroundMode
 import com.nuvio.app.features.playback.PlaybackMode
 import com.nuvio.app.features.watchprogress.ContinueWatchingSectionStyle
 
 /**
- * The wizard's steps 2-8 on a desktop window.
+ * The wizard's steps on a wide window: desktop, a tablet on its side and a TV.
  *
  * ## Why this exists at all
  *
@@ -50,10 +52,8 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingSectionStyle
  *
  * This composable reads **no repository** - every appearance value arrives as an argument, exactly
  * as [SetupSpecimenBand] does and for the same reason. `SetupWizardScreen` holds the current step
- * in `rememberSaveable` state, so before this file existed there was no way to render a single
- * wizard step off-screen: the harness could only ever draw Welcome and the bands in isolation.
- * Taking [step] as a parameter is what lets `SetupWizardRenderHarness` draw all seven remaining
- * steps. ⚠ If a value is ever read internally here instead of passed in, that coverage is gone.
+ * in `rememberSaveable` state, so taking [step] as a parameter is what lets
+ * `SetupWizardRenderHarness` draw a step off-screen. ⚠ If a value is ever read internally here instead of passed in, that coverage is gone.
  *
  * ## The seam is vertical now, and the band needed no change for it
  *
@@ -65,12 +65,12 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingSectionStyle
  * byte-identical with the mobile repository - `diff -q` is still a real check on it.
  */
 @Composable
-fun SetupWizardDesktopLayout(
+internal fun SetupWizardDesktopLayout(
     step: SetupStep,
-    plan: SetupWizardPlan,
+    chrome: SetupChrome,
+    downloadModeName: String,
     specimen: SetupSpecimen,
-    dismissible: Boolean,
-    onDismiss: () -> Unit,
+    onClose: (() -> Unit)?,
     playbackMode: PlaybackMode,
     posterWidthDp: Int,
     posterCornerRadiusDp: Int,
@@ -89,7 +89,6 @@ fun SetupWizardDesktopLayout(
     bottomInset: Dp,
     onBack: () -> Unit,
     onAdvance: () -> Unit,
-    advance: SetupAdvance = SetupAdvance.Shown,
     modifier: Modifier = Modifier,
     /** Drawn in the specimen pane instead of the band (Device Setup's navigation and player steps). */
     customSpecimen: (@Composable () -> Unit)? = null,
@@ -136,13 +135,15 @@ fun SetupWizardDesktopLayout(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .background(tokens.colors.background),
+                    .background(tokens.colors.background)
+                    .setupPreviewOutOfReach(),
             ) {
                 customSpecimen()
             } else Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .setupPreviewOutOfReach(),
             ) {
                 Box(
                     modifier = Modifier
@@ -173,7 +174,7 @@ fun SetupWizardDesktopLayout(
                     modifier = Modifier.fillMaxWidth(),
                     scale = specimen.desktopScale,
                     wide = true,
-                    downloadModeName = plan.downloadModeName,
+                    downloadModeName = downloadModeName,
                 )
                 Box(
                     modifier = Modifier
@@ -192,24 +193,9 @@ fun SetupWizardDesktopLayout(
             )
 
             SetupDesktopControlPane(
-                header = {
-                    SetupPanelHeader(
-                        step = step,
-                        plan = plan,
-                        playbackMode = playbackMode,
-                        dismissible = dismissible,
-                        onDismiss = onDismiss,
-                    )
-                },
-                footer = {
-                    SetupDesktopFooter(
-                        step = step,
-                        plan = plan,
-                        onBack = onBack,
-                        onAdvance = onAdvance,
-                        advance = advance,
-                    )
-                },
+                header = { SetupPanelHeader(chrome, onClose) },
+                footer = { SetupPanelFooter(chrome, onBack, onAdvance) },
+                scrollKey = step to chrome.title,
                 topInset = topInset,
                 bottomInset = bottomInset,
                 modifier = Modifier
@@ -253,7 +239,8 @@ internal fun SetupDesktopSplitFrame(
             preview(
                 Modifier
                     .weight(1f)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .setupPreviewOutOfReach(),
             )
             Box(
                 modifier = Modifier
@@ -274,6 +261,10 @@ internal fun SetupDesktopSplitFrame(
         }
     }
 }
+
+/** On a TV the arrows stay on the questions: a preview is made to be looked at, or tried by touch. */
+private fun Modifier.setupPreviewOutOfReach(): Modifier =
+    if (RemoteInput.isTelevision) nuvioBlockFocus() else this
 
 /**
  * How tall to draw a specimen when there is a whole desktop pane to put it in.
@@ -299,7 +290,7 @@ internal val SetupSpecimen.desktopHeight: Dp
         SetupSpecimen.Theme -> 300.dp
         SetupSpecimen.Diagram -> 420.dp
         SetupSpecimen.Device -> 560.dp
-        SetupSpecimen.Language -> 720.dp
+        SetupSpecimen.Page -> 720.dp
     }
 
 /**
@@ -363,10 +354,12 @@ private fun SetupDesktopControlPane(
     topInset: Dp,
     bottomInset: Dp,
     modifier: Modifier = Modifier,
+    /** A new value starts the pane from its top again. */
+    scrollKey: Any? = null,
     body: @Composable () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
-    val scrollState = rememberScrollState()
+    val scrollState = key(scrollKey) { rememberScrollState() }
 
     Box(modifier = modifier.background(tokens.colors.surface)) {
         Column(
@@ -403,31 +396,5 @@ private fun SetupDesktopControlPane(
             Spacer(modifier = Modifier.height(20.dp))
             footer()
         }
-    }
-}
-
-/**
- * Back and Next.
- *
- * ⚠ Deliberately **not** `fillMaxWidth()` buttons. The stacked mobile layout stretches its
- * primary actions because a thumb needs the target; a 500 dp wide "Next" under a mouse pointer
- * just looks like a mistake. Same two actions, same order, same strings.
- */
-@Composable
-private fun SetupDesktopFooter(
-    step: SetupStep,
-    plan: SetupWizardPlan,
-    onBack: () -> Unit,
-    onAdvance: () -> Unit,
-    advance: SetupAdvance = SetupAdvance.Shown,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SetupBackButton(step = step, plan = plan, onBack = onBack)
-        Spacer(modifier = Modifier.weight(1f))
-        SetupAdvanceButton(step = step, plan = plan, onAdvance = onAdvance, advance = advance)
     }
 }

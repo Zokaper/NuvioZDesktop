@@ -22,7 +22,7 @@ class ZSettingsHubDesktopTest {
                 pluginsEnabled = false,
                 downloadsEnabled = true,
                 notificationsEnabled = false,
-                externalPlayerSupported = false,
+                externalPlayerSupported = true,
                 supportersContributorsPageEnabled = true,
                 accountDeletionEnabled = false,
                 personalMediaAddonCopyEnabled = false,
@@ -44,44 +44,80 @@ class ZSettingsHubDesktopTest {
         assertNotNull(firstOrNull { it.key == key }, "no search entry '$key'")
 
     @Test
-    fun advancedSetupIsSearchable() {
-        assertEquals(SettingsSearchTarget.AdvancedSetup, entries().byKey("advanced-setup").target)
-    }
-
-    @Test
-    fun desktopNavigationRowsLandOnTheNavigationPage() {
-        val all = entries()
-        val navigation = SettingsSearchTarget.Page(SettingsPage.Navigation)
-        assertEquals(navigation, all.byKey("navigation").target)
-        assertEquals(navigation, all.byKey("desktop-navigation").target)
-        assertEquals(navigation, all.byKey("nav-bar-style").target)
-        // Android's glow and iOS's Liquid Glass would be dead ends here.
-        assertFalse(all.any { it.key == "nav-bar-glow" || it.key == "liquid-glass" })
-    }
-
-    @Test
-    fun movedAndRenamedRowsReadRight() {
-        val all = entries()
-        assertEquals("Run Initial Setup again", all.byKey("run-setup-again").title)
-        assertEquals(SettingsSearchTarget.Page(SettingsPage.About), all.byKey("about").target)
-        assertEquals("About", all.byKey("check-updates").page)
-        assertEquals("Appearance", all.byKey("layout").title)
-        assertFalse(all.any { it.page == "Layout" || it.page == "Content & Discovery" })
+    fun whatIsGoneIsNotFound() {
+        val keys = entries().map { it.key }
+        // Android's glow, iOS's Liquid Glass and the iPhone's re-signing would be dead ends here.
+        listOf("advanced-setup", "show-advanced-settings", "nav-bar-glow", "liquid-glass", "page-KeepNuvioWorking").forEach {
+            assertFalse(it in keys, it)
+        }
         assertFalse(entries(runSetupAgain = false).any { it.key == "run-setup-again" })
     }
 
     @Test
-    fun trackingLivesUnderIntegrationsAndEveryPageIsReachable() {
+    fun whatOnlyAComputerHasIsFoundOnThePageItIsOn() {
+        val all = entries()
+        mapOf(
+            "navigation" to SettingsPage.Navigation,
+            "desktop-navigation" to SettingsPage.Navigation,
+            "nav-bar-style" to SettingsPage.Navigation,
+            "playback-decoder-priority" to SettingsPage.PlayerEngine,
+            "playback-stream-mode" to SettingsPage.ChoosingFiles,
+            "playback-preferred-audio" to SettingsPage.Language,
+            "playback-auto-play-next" to SettingsPage.SkippingAndControls,
+            "page-About" to SettingsPage.About,
+        ).forEach { (key, page) -> assertEquals(SettingsSearchTarget.Page(page), all.byKey(key).target, key) }
+        assertEquals("Go through setup again", all.byKey("run-setup-again").title)
+        assertEquals("About and updates", all.byKey("check-updates").page)
+    }
+
+    @Test
+    fun noRowIsLeftOnAPageThatWasTakenApart() {
+        // Each row of these pages moved by name. One that upstream adds lands here until it has a home.
+        val strays = entries().filter { zSearchHome(it.key) == null && (it.key.startsWith("playback-") || it.target == Technical && it.key != "advanced") }
+        assertEquals(emptyList(), strays.map { it.key })
+    }
+
+    @Test
+    fun aKeyIsUsedOnce() {
+        val keys = entries().map { it.key }
+        assertEquals(emptyList(), keys.groupBy { it }.filterValues { it.size > 1 }.keys.toList())
+    }
+
+    @Test
+    fun aTitleIsListedOnceOnAPage() {
+        // The page "Playback mode" and the question of that name on it are both worth finding.
+        val twice = entries().filter { it.key != "playback" }.groupBy { it.title to it.page }.filterValues { it.size > 1 }
+        assertEquals(emptyMap(), twice.mapValues { (_, same) -> same.map { it.key } })
+    }
+
+    @Test
+    fun everyPageIsReachable() {
         assertEquals(SettingsPage.Integrations, SettingsPage.TraktAuthentication.parentPage)
-        entries().mapNotNull { (it.target as? SettingsSearchTarget.Page)?.page }.distinct().forEach { page ->
+        SettingsPage.entries.forEach { page ->
             var current: SettingsPage? = page
             var steps = 0
             while (current != null && current != SettingsPage.Root && steps < 8) {
-                current = current.parentPage
+                current = current.previousPage()
                 steps++
             }
             assertTrue(page == SettingsPage.Root || current == SettingsPage.Root, "$page is not under Root")
         }
-        assertEquals(listOf(SettingsPage.Navigation, SettingsPage.About, SettingsPage.Downloads), SettingsPage.entries.takeLast(3))
+    }
+
+    @Test
+    fun ourPagesComeAfterUpstreams() {
+        assertEquals(
+            listOf(
+                "Navigation", "About", "Downloads", "Language", "SkippingAndControls", "ThisDevice",
+                "HomeRows", "PageParts", "ChoosingFiles", "PlayerEngine", "Buffering", "SoundOutput", "SubtitleLoading",
+                "SkipTimes", "TmdbAndRatings", "PostersAndBadges", "MoreConnections", "CrashReports",
+            ),
+            SettingsPage.entries.dropWhile { it != SettingsPage.Navigation }.map { it.name },
+        )
+    }
+
+    private companion object {
+        /** Advanced settings is a list of pages now; no row is on it. */
+        val Technical = SettingsSearchTarget.Page(SettingsPage.Advanced)
     }
 }

@@ -3,6 +3,7 @@ package com.nuvio.app.features.language
 import com.nuvio.app.core.language.LanguagePreferences
 import com.nuvio.app.core.language.OtherLanguageAudio
 import com.nuvio.app.core.language.SubtitleKind
+import com.nuvio.app.core.language.languageMatchesPreference
 import com.nuvio.app.core.language.legacyLanguageFields
 import com.nuvio.app.core.language.migrateLegacyLanguageFields
 import com.nuvio.app.features.player.DeviceLanguagePreferences
@@ -73,6 +74,13 @@ object LanguagePreferencesRepository {
         return stored.value
     }
 
+    /** Nobody has chosen anything here: not in this app, and not in fields an older build or vanilla Nuvio synced. */
+    internal fun isUntouched(): Boolean {
+        ensureLoaded()
+        return stored.value == null &&
+            playerLanguagesUntouched(PlayerSettingsRepository.uiState.value, DeviceLanguagePreferences.preferredLanguageCodes())
+    }
+
     fun update(transform: (LanguagePreferences) -> LanguagePreferences) {
         save(transform(current()))
     }
@@ -128,6 +136,20 @@ object LanguagePreferencesRepository {
     private fun persist(preferences: LanguagePreferences) {
         LanguagePreferencesStorage.savePayload(json.encodeToString(StoredLanguagePreferences.from(preferences)))
     }
+}
+
+/**
+ * Whether upstream's language fields still hold what a new profile gets. The audio language is the
+ * device's sentinel only until the first load settles it into a real code, so that code counts too.
+ */
+internal fun playerLanguagesUntouched(player: PlayerSettingsUiState, deviceLanguages: List<String>): Boolean {
+    val new = PlayerSettingsUiState()
+    val audio = player.preferredAudioLanguage
+    return (audio == new.preferredAudioLanguage || deviceLanguages.firstOrNull()?.let { languageMatchesPreference(it, audio) } == true) &&
+        player.secondaryPreferredAudioLanguage == new.secondaryPreferredAudioLanguage &&
+        player.preferredSubtitleLanguage == new.preferredSubtitleLanguage &&
+        player.secondaryPreferredSubtitleLanguage == new.secondaryPreferredSubtitleLanguage &&
+        player.subtitleStyle.useForcedSubtitles == new.subtitleStyle.useForcedSubtitles
 }
 
 /**

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -249,7 +251,7 @@ internal fun SettingsSidebarItem(
             .padding(horizontal = tokens.spacing.listGap, vertical = NuvioTokens.Space.s2)
             .background(background, sidebarItemShape)
             .nuvioFocusBorder(sidebarItemShape)
-            .clickable(onClick = onClick)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick) // Z: a remote looks for the open one
             .padding(horizontal = tokens.spacing.screenHorizontal, vertical = tokens.spacing.listGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -548,22 +550,37 @@ internal fun HomescreenCatalogRow(
     val horizontalPadding = if (isTablet) 20.dp else 16.dp
     val verticalPadding = if (isTablet) 18.dp else 16.dp
 
+    // Nuvio Z: a remote cannot reach inside a row that is one button, so its name is the button there.
+    val split = com.nuvio.app.core.ui.RemoteInput.isTelevision
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onExpandedChange(!expanded) }
-            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+            .then(if (split) Modifier else Modifier.clickable { onExpandedChange(!expanded) })
+            .padding(
+                start = if (split) 4.dp else horizontalPadding,
+                end = horizontalPadding,
+                top = if (split) 8.dp else verticalPadding,
+                bottom = if (split) 8.dp else verticalPadding,
+            ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = if (split) Alignment.CenterVertically else Alignment.Top,
         ) {
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .padding(end = 12.dp)
+                    .then(
+                        if (split) {
+                            Modifier.clip(RoundedCornerShape(12.dp))
+                                .clickable { onExpandedChange(!expanded) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        } else Modifier,
+                    )
                     .then(if (isTablet) Modifier.widthIn(max = 560.dp) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -598,7 +615,7 @@ internal fun HomescreenCatalogRow(
                                 append(" • ")
                                 append(stringResource(Res.string.settings_homescreen_pinned_to_top))
                             }
-                        } else {
+                        } else if (!split) { // A TV has no banner.
                             append(" • ")
                             append(
                                 if (item.heroSourceEnabled) {
@@ -650,6 +667,7 @@ internal fun HomescreenCatalogRow(
 
         AnimatedVisibility(visible = expanded && !item.isCollection) {
             Column(
+                modifier = Modifier.padding(start = if (split) 12.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedTextField(
